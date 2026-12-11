@@ -1,0 +1,166 @@
+from pathlib import Path
+from tempfile import TemporaryDirectory
+import unittest
+from unittest.mock import patch
+
+from streamlit.testing.v1 import AppTest
+
+from projects import storage
+from projects.manager import create_project, update_project
+from planning.improvement_planner import generate_improvement_designs
+from design.map_editor import validate_boundary
+import networkx as nx
+
+
+class AppWorkflowTests(unittest.TestCase):
+    def test_workspace_starts_without_network_or_provider_credentials(self):
+        original = storage.PROJECTS_DIR
+        try:
+            with TemporaryDirectory() as temp:
+                storage.PROJECTS_DIR = Path(temp)
+                app = AppTest.from_file(str(Path(__file__).resolve().parents[1] / "app.py"), default_timeout=45).run()
+                self.assertFalse(app.exception)
+                self.assertIn("UrbanMind workspace", [item.value for item in app.title])
+                self.assertTrue(any(button.label == "Create project" for button in app.button))
+        finally:
+            storage.PROJECTS_DIR = original
+
+    def test_create_project_form_saves_and_opens_workspace(self):
+        original = storage.PROJECTS_DIR
+        try:
+            with TemporaryDirectory() as temp:
+                storage.PROJECTS_DIR = Path(temp)
+                app = AppTest.from_file(str(Path(__file__).resolve().parents[1] / "app.py"), default_timeout=45).run()
+                app.text_input[0].set_value("Berkeley complete streets")
+                app.button[0].click().run()
+                self.assertFalse(app.exception)
+                self.assertEqual(storage.list_projects()[0]["name"], "Berkeley complete streets")
+                self.assertIn("City Explorer", [item.value for item in app.title])
+        finally:
+            storage.PROJECTS_DIR = original
+
+    def test_all_project_pages_render_without_external_services(self):
+        original = storage.PROJECTS_DIR
+        try:
+            with TemporaryDirectory() as temp:
+                storage.PROJECTS_DIR = Path(temp)
+                project = create_project(name="Render check", description="", location="Berkeley", project_type="City improvement",
+                                         objectives=["walking", "cycling"], budget_usd=5_000_000, problems=["walking", "cycling"])
+                network = {"intersection_count": 3, "directed_edge_count": 4, "physical_link_count_estimate": 2,
+                           "road_km_estimate": 1.0, "sidewalk_tagged_km": .2, "cycleway_tagged_km": .1,
+                           "trail_km_in_drive_extract": 0, "sidewalk_tag_coverage_pct": 20,
+                           "cycleway_tag_coverage_pct": 10, "weak_component_count": 1, "road_class_km": {"residential": 1.0}}
+                needs = [{"category": "walking", "priority": "Review", "evidence": "Low sidewalk tag coverage."}]
+                analysis = {"network": network, "features": None, "features_loaded": False,
+                            "access": {"building_count": 0, "transit_stop_count": 0, "school_count": 0,
+                                       "health_facility_count": 0, "community_facility_count": 0, "park_count": 0},
+                            "environment": {"mapped_green_area_ha": 0}, "transit": {}, "traffic": {}, "needs": needs}
+                designs = generate_improvement_designs(network, needs, ["walking", "cycling"])
+                project = update_project(project, analysis=analysis, designs=designs)
+                graph = nx.MultiDiGraph(crs="EPSG:4326")
+                graph.add_node(1, x=-122.272, y=37.871)
+                graph.add_node(2, x=-122.271, y=37.871)
+                graph.add_node(3, x=-122.271, y=37.872)
+                graph.add_edge(1, 2, key=0, length=90, highway="residential")
+                graph.add_edge(2, 3, key=0, length=110, highway="residential")
+                app_path = str(Path(__file__).resolve().parents[1] / "app.py")
+                for page in ["City Explorer", "Analysis", "Design Studio", "Cost Estimator", "Simulation Lab", "AI Planner", "Comparison", "Reports"]:
+                    app = AppTest.from_file(app_path, default_timeout=45)
+                    app.session_state["urbanmind_project_id"] = project["id"]
+                    app.session_state["urbanmind_page"] = page
+                    app.session_state[f"urbanmind_graph_{project['id']}"] = graph
+                    app.run()
+                    self.assertFalse(app.exception, f"{page}: {[str(item.value) for item in app.exception]}")
+                    self.assertIn(page, [item.value for item in app.title])
+                    if page == "Design Studio":
+                        next(button for button in app.button if button.label == "Generate three design alternatives").click().run()
+                        self.assertFalse(app.exception)
+                        self.assertEqual(len(storage.load_project(project["id"])["designs"]), 3)
+                    if page == "Cost Estimator":
+                        next(button for button in app.button if button.label == "Save cost assumptions").click().run()
+                        self.assertFalse(app.exception)
+                    if page == "Comparison":
+                        next(button for button in app.button if button.label == "Optimize for project objectives and budget").click().run()
+                        self.assertFalse(app.exception)
+                    if page == "Simulation Lab":
+                        app.toggle[0].set_value(True).run()
+                        submit = next(button for button in app.button if button.label == "Calculate baseline trip")
+                        submit.click().run()
+                        self.assertFalse(app.exception, f"Trip stress test: {[str(item.value) for item in app.exception]}")
+        finally:
+            storage.PROJECTS_DIR = original
+
+    def test_mapped_asset_action_updates_cached_analysis_without_network(self):
+        original = storage.PROJECTS_DIR
+        try:
+            with TemporaryDirectory() as temp:
+                storage.PROJECTS_DIR = Path(temp)
+                project = create_project(name="Asset query", description="", location="Berkeley", project_type="City improvement",
+                                         objectives=["walking"], budget_usd=1_000_000)
+                network = {"intersection_count": 2, "directed_edge_count": 2, "physical_link_count_estimate": 1,
+                           "road_km_estimate": .2, "sidewalk_tagged_km": 0, "cycleway_tagged_km": 0,
+                           "trail_km_in_drive_extract": 0, "sidewalk_tag_coverage_pct": 0,
+                           "cycleway_tag_coverage_pct": 0, "weak_component_count": 1, "road_class_km": {}}
+                project = update_project(project, analysis={"network": network, "features": None, "features_loaded": False,
+                                                            "access": {}, "environment": {}, "needs": []})
+                graph = nx.MultiDiGraph(crs="EPSG:4326")
+                graph.add_node(1, x=-122.0, y=37.0)
+                graph.add_node(2, x=-121.999, y=37.0)
+                graph.add_edge(1, 2, length=100, highway="residential")
+                fake_features = {"counts": {"buildings": 0, "transit": 2, "schools": 1, "health": 0,
+                                             "community": 1, "green": 1, "trails": 2, "cycleways": 1, "footways": 0},
+                                 "green_area_m2": 10000, "items": [], "feature_count": 7,
+                                 "trail_length_m": 1500, "building_footprints_included": False}
+                app = AppTest.from_file(str(Path(__file__).resolve().parents[1] / "app.py"), default_timeout=45)
+                app.session_state["urbanmind_project_id"] = project["id"]
+                app.session_state["urbanmind_page"] = "Analysis"
+                app.session_state[f"urbanmind_graph_{project['id']}"] = graph
+                with patch("data.urban_features.load_supporting_features", return_value=fake_features):
+                    app.run()
+                    next(button for button in app.button if button.label == "Load mapped city assets · slower").click().run()
+                self.assertFalse(app.exception)
+                saved = storage.load_project(project["id"])["analysis"]
+                self.assertTrue(saved["features_loaded"])
+                self.assertEqual(saved["access"]["transit_stop_count"], 2)
+                self.assertGreater(saved["environment"]["mapped_green_area_ha"], 0)
+        finally:
+            storage.PROJECTS_DIR = original
+
+    def test_new_community_design_includes_site_capacity_and_housing_mix(self):
+        original = storage.PROJECTS_DIR
+        try:
+            with TemporaryDirectory() as temp:
+                storage.PROJECTS_DIR = Path(temp)
+                boundary = validate_boundary({"type": "Feature", "geometry": {"type": "Polygon", "coordinates": [[[-122, 37], [-121.999, 37], [-121.999, 37.001], [-122, 37.001], [-122, 37]]]}, "properties": {}})
+                community = {"population": 1000, "density_homes_per_ha": 50, "household_size": 2.4,
+                             "housing_types": ["Apartments", "Townhomes"], "commercial_share": .06,
+                             "green_share": .16, "schools": 1, "community_facilities": 1,
+                             "transit_stops": 1, "cycleway_share": .65}
+                project = create_project(name="New place", description="", location="Berkeley", project_type="New community",
+                                         objectives=["walking"], budget_usd=1_000_000_000, community=community)
+                network = {"intersection_count": 0, "directed_edge_count": 0, "road_km_estimate": .2,
+                           "sidewalk_tag_coverage_pct": 0, "cycleway_tag_coverage_pct": 0, "weak_component_count": 0}
+                project = update_project(project, site_boundary=boundary,
+                                         analysis={"network": network, "features": None, "features_loaded": False,
+                                                   "access": {}, "environment": {}, "needs": []})
+                app = AppTest.from_file(str(Path(__file__).resolve().parents[1] / "app.py"), default_timeout=45)
+                app.session_state["urbanmind_project_id"] = project["id"]
+                app.session_state["urbanmind_page"] = "Design Studio"
+                app.run()
+                next(button for button in app.button if button.label == "Generate three design alternatives").click().run()
+                self.assertFalse(app.exception)
+                saved = storage.load_project(project["id"])
+                self.assertEqual(len(saved["designs"]), 3)
+                first = saved["designs"][0]
+                housing_keys = {"apartment_unit", "townhome_unit", "detached_unit", "accessory_unit"}
+                self.assertGreater(sum(value for key, value in first["quantities"].items() if key in housing_keys), 0)
+                self.assertGreater(first["quantities"]["commercial_ha"], 0)
+                app.session_state["urbanmind_page"] = "Cost Estimator"
+                app.run()
+                self.assertFalse(app.exception)
+        finally:
+            storage.PROJECTS_DIR = original
+
+
+if __name__ == "__main__":
+    unittest.main()

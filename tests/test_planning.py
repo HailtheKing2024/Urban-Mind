@@ -1,0 +1,163 @@
+import json
+import unittest
+from pathlib import Path
+from tempfile import TemporaryDirectory
+from unittest.mock import Mock, patch
+
+import networkx as nx
+import geopandas as gpd
+from shapely.geometry import LineString, Point, Polygon
+
+from agent.nvidia_nim import generate_design_proposals, rank_designs
+from agent.optimizer import optimize_designs
+from analysis.network_analysis import analyze_network
+from costs.estimator import estimate_design_cost
+from costs.unit_costs import default_unit_overrides
+from design.map_editor import validate_boundary
+from data.urban_features import summarize_feature_frame
+from data.geographic_data import parse_coordinates, resolve_location
+from planning.community_planner import generate_community_designs
+from planning.improvement_planner import generate_improvement_designs
+from projects import storage
+from projects.manager import create_project, load_project, update_project
+from reports.generator import report_json, report_markdown
+from simulation.comparison import compare_designs
+from simulation.simulator import simulate_design
+
+
+class PlanningSystemTests(unittest.TestCase):
+    def test_decimal_coordinates_resolve_without_geocoding(self):
+        self.assertEqual(parse_coordinates("37.8708, -122.2729"), (37.8708, -122.2729))
+        self.assertEqual(parse_coordinates("37.8708 -122.2729"), (37.8708, -122.2729))
+        self.assertIsNone(parse_coordinates("Berkeley, California, USA"))
+        with patch("data.geographic_data.ox.geocode") as geocode:
+            self.assertEqual(resolve_location("37.8708, -122.2729"), (37.8708, -122.2729))
+            geocode.assert_not_called()
+        with self.assertRaises(ValueError):
+            parse_coordinates("91, -122")
+
+    def test_project_lifecycle_is_persisted_and_validated(self):
+        original = storage.PROJECTS_DIR
+        try:
+            with TemporaryDirectory() as temp:
+                storage.PROJECTS_DIR = Path(temp)
+                project = create_project(name="Local study", description="", location="Berkeley", project_type="City improvement",
+                                         objectives=["walking"], budget_usd=1_000_000)
+                update_project(project, location_cost_factor=1.1, budget_usd=2_000_000)
+                loaded = load_project(project["id"])
+                self.assertEqual(loaded["budget_usd"], 2_000_000)
+                self.assertEqual(loaded["location_cost_factor"], 1.1)
+                with self.assertRaises(ValueError):
+                    update_project(loaded, name=" ")
+        finally:
+            storage.PROJECTS_DIR = original
+
+    def test_boundary_requires_valid_polygon_and_measures_area(self):
+        feature = {"type": "Feature", "geometry": {"type": "Polygon", "coordinates": [[[-122, 37], [-121.999, 37], [-121.999, 37.001], [-122, 37.001], [-122, 37]]]}, "properties": {}}
+        boundary = validate_boundary(feature)
+        self.assertGreater(boundary["area_ha"], 0)
+        self.assertLess(boundary["area_ha"], 2)
+        with self.assertRaises(ValueError):
+            validate_boundary({"type": "Point", "coordinates": [-122, 37]})
+
+    def test_feature_summary_counts_facilities_and_keeps_path_geometry(self):
+        frame = gpd.GeoDataFrame([
+            {"highway": "footway", "name": None, "geometry": LineString([(-122, 37), (-121.999, 37)])},
+            {"highway": "cycleway", "name": None, "geometry": LineString([(-122, 37.001), (-121.999, 37.001)])},
+            {"highway": "bus_stop", "name": "Stop", "geometry": Point(-122, 37)},
+            {"amenity": "school", "name": "School", "geometry": Point(-121.999, 37)},
+            {"leisure": "park", "name": "Park", "geometry": Polygon([(-122, 37), (-121.999, 37), (-121.999, 37.001), (-122, 37.001)])},
+        ], crs="EPSG:4326")
+        summary = summarize_feature_frame(frame)
+        self.assertEqual(summary["counts"]["transit"], 1)
+        self.assertEqual(summary["counts"]["schools"], 1)
+        self.assertEqual(summary["counts"]["trails"], 1)
+        self.assertEqual(summary["counts"]["cycleways"], 1)
+        self.assertEqual(len(summary["trail_lines"]), 2)
+        self.assertGreater(summary["cycleway_length_m"], 0)
+        self.assertGreater(summary["green_area_m2"], 0)
+        json.dumps(summary, allow_nan=False)
+
+    def test_cost_scenarios_and_editable_assumptions(self):
+        cost = estimate_design_cost({"road_km": 1, "sidewalk_km": 1}, default_unit_overrides(), 1.0)
+        self.assertLess(cost["scenarios"]["low"]["total_usd"], cost["expected_total_usd"])
+        self.assertGreater(cost["scenarios"]["high"]["total_usd"], cost["expected_total_usd"])
+        self.assertGreater(cost["breakdown"]["engineering"], 0)
+        self.assertGreater(cost["breakdown"]["maintenance_annual"], 0)
+        adjusted = estimate_design_cost({"road_km": 1}, {"road_km": 8_000_000})
+        self.assertGreater(adjusted["expected_total_usd"], 4_000_000)
+
+    def test_planners_generate_three_traceable_alternatives(self):
+        community = generate_community_designs({"population": 12000, "density_homes_per_ha": 30}, 30)
+        self.assertEqual(len(community), 3)
+        self.assertTrue(all(item["quantities"]["land_ha"] == 30 for item in community))
+        city = generate_improvement_designs({"road_km_estimate": 10, "sidewalk_tag_coverage_pct": 20,
+                                             "cycleway_tag_coverage_pct": 5},
+                                            [{"category": "walking"}], ["walking", "cycling"])
+        self.assertEqual(len(city), 3)
+        self.assertGreater(city[0]["quantities"]["sidewalk_km"], 0)
+        self.assertGreater(city[0]["quantities"]["cycleway_km"], 0)
+
+    def test_analysis_simulation_comparison_optimizer_and_report(self):
+        graph = nx.MultiDiGraph()
+        graph.add_node(1, x=-122.0, y=37.0)
+        graph.add_node(2, x=-121.999, y=37.0)
+        graph.add_edge(1, 2, length=100, highway="residential", sidewalk="both")
+        network = analyze_network(graph)
+        self.assertEqual(network["intersection_count"], 2)
+        designs = generate_improvement_designs({**network, "transit_stop_count": 0}, [{"category": "walking"}], ["walking"])
+        sim = simulate_design(designs[0], 100_000_000)
+        self.assertTrue(sim["within_budget"])
+        self.assertEqual(len(compare_designs(designs)), 3)
+        result = optimize_designs(designs, ["walking"], 100_000_000)
+        self.assertIn(result["recommended_design_id"], {item["id"] for item in designs})
+        project = {"id": "abc", "name": "Sample", "description": "", "location": "Berkeley", "project_type": "City improvement",
+                   "objectives": ["walking"], "budget_usd": 100_000_000, "designs": designs, "analysis": {"network": network},
+                   "optimization": result}
+        self.assertIn("illustrative", report_markdown(project).lower())
+        self.assertEqual(json.loads(report_json(project))["project"]["name"], "Sample")
+
+    def test_nim_ranking_is_validated_against_candidate_ids(self):
+        design = {"id": "a", "name": "Test", "rationale": "A small package", "quantities": {"road_km": 1},
+                  "cost": {"expected_total_usd": 100}}
+        response = Mock()
+        response.raise_for_status.return_value = None
+        response.json.return_value = {"choices": [{"message": {"content": '{"ranked_ids":["a"],"rationale":"Uses the supplied quantities."}'}}]}
+        with patch("agent.nvidia_nim.api_key", return_value="test-key"), patch("agent.nvidia_nim.requests.post", return_value=response) as post:
+            result = rank_designs(model="test/model", designs=[design], objectives=["walking"])
+        self.assertEqual(result["ranked_ids"], ["a"])
+        self.assertNotIn("location", str(post.call_args.kwargs["json"]).lower())
+        response.json.return_value = {"choices": [{"message": {"content": '{"ranked_ids":["unknown"],"rationale":"x"}'}}]}
+        with patch("agent.nvidia_nim.api_key", return_value="test-key"), patch("agent.nvidia_nim.requests.post", return_value=response):
+            with self.assertRaises(RuntimeError):
+                rank_designs(model="test/model", designs=[design], objectives=[])
+
+    def test_nim_proposals_are_bounded_to_local_candidate_quantities(self):
+        candidates = [
+            {"id": "a", "name": "A", "quantities": {"road_km": 1, "sidewalk_km": 2}, "cost": {"expected_total_usd": 100}},
+            {"id": "b", "name": "B", "quantities": {"road_km": 2, "sidewalk_km": 3}, "cost": {"expected_total_usd": 200}},
+        ]
+        response = Mock()
+        response.raise_for_status.return_value = None
+        response.json.return_value = {"choices": [{"message": {"content": json.dumps({"designs": [
+            {"source_id": "a", "name": "Safer links", "rationale": "Add more walk space.", "quantities": {"road_km": 1, "sidewalk_km": 3}},
+            {"source_id": "b", "name": "Green streets", "rationale": "Add a smaller street package.", "quantities": {"road_km": 2, "sidewalk_km": 2}},
+        ]})}}]}
+        with patch("agent.nvidia_nim.api_key", return_value="test-key"), patch("agent.nvidia_nim.requests.post", return_value=response) as post:
+            proposals = generate_design_proposals(model="test/model", candidates=candidates,
+                                                  objectives=["walking"], project_type="City improvement", budget_usd=500000)
+        self.assertEqual(len(proposals), 2)
+        self.assertTrue(all(item["ai_generated"] for item in proposals))
+        self.assertNotIn("Berkeley", str(post.call_args.kwargs["json"]))
+        response.json.return_value = {"choices": [{"message": {"content": json.dumps({"designs": [
+            {"source_id": "a", "name": "Invalid", "rationale": "x", "quantities": {"road_km": 99}},
+            {"source_id": "b", "name": "Valid", "rationale": "y", "quantities": {"road_km": 1}},
+        ]})}}]}
+        with patch("agent.nvidia_nim.api_key", return_value="test-key"), patch("agent.nvidia_nim.requests.post", return_value=response):
+            with self.assertRaises(RuntimeError):
+                generate_design_proposals(model="test/model", candidates=candidates, objectives=[],
+                                          project_type="City improvement", budget_usd=500000)
+
+
+if __name__ == "__main__":
+    unittest.main()

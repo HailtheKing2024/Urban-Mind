@@ -1,0 +1,10 @@
+streamlit>=1.57,<2
+osmnx>=2.0,<3
+networkx>=3.4,<4
+geopandas>=1.0,<2
+shapely>=2.0,<3
+pyproj>=3.6,<4
+folium>=0.19,<2
+streamlit-folium>=0.25,<1
+requests>=2.32,<3
+pandas>=2.2,<4
