@@ -120,8 +120,205 @@ def _format_project_type(project):
     return "New community" if project.get("project_type") == "New community" else "City improvement"
 
 
+def _landing_page():
+    st.html(
+        """
+        <style>
+          .urbanmind-hero {
+            display: grid;
+            grid-template-columns: minmax(0, 1.15fr) minmax(280px, 0.85fr);
+            gap: 2.5rem;
+            align-items: center;
+            min-height: 420px;
+            padding: clamp(2rem, 5vw, 4.5rem);
+            overflow: hidden;
+            border: 1px solid #4b665a;
+            border-radius: 1.5rem;
+            background: #183128;
+            color: #fff8ed;
+            box-shadow: 0 24px 70px rgba(24, 49, 40, 0.18);
+          }
+          .urbanmind-kicker {
+            margin: 0 0 1rem;
+            color: #f3b07a;
+            font-size: 0.78rem;
+            font-weight: 700;
+            letter-spacing: 0.14em;
+            text-transform: uppercase;
+            animation: urbanmind-rise 650ms ease-out both;
+          }
+          .urbanmind-hero h1 {
+            max-width: 760px;
+            margin: 0;
+            color: #fff8ed;
+            font-size: clamp(2.6rem, 5.6vw, 5.2rem);
+            font-weight: 720;
+            letter-spacing: -0.055em;
+            line-height: 0.98;
+            animation: urbanmind-rise 700ms 80ms ease-out both;
+          }
+          .urbanmind-hero h1 em {
+            color: #f3b07a;
+            font-style: normal;
+          }
+          .urbanmind-lede {
+            max-width: 650px;
+            margin: 1.4rem 0 0;
+            color: #dce8df;
+            font-size: clamp(1rem, 1.8vw, 1.22rem);
+            line-height: 1.6;
+            animation: urbanmind-rise 700ms 160ms ease-out both;
+          }
+          .urbanmind-network {
+            position: relative;
+            min-height: 285px;
+            border: 1px solid rgba(255, 248, 237, 0.16);
+            border-radius: 1.15rem;
+            background:
+              radial-gradient(circle at 18% 28%, rgba(243, 176, 122, 0.26), transparent 24%),
+              radial-gradient(circle at 78% 72%, rgba(255, 248, 237, 0.12), transparent 28%),
+              #20392f;
+            animation: urbanmind-rise 800ms 180ms ease-out both;
+          }
+          .urbanmind-network::before,
+          .urbanmind-network::after {
+            position: absolute;
+            content: "";
+            inset: 18%;
+            border: 2px solid rgba(255, 248, 237, 0.22);
+            border-radius: 42% 58% 65% 35%;
+            transform: rotate(-13deg);
+          }
+          .urbanmind-network::after {
+            inset: 31% 10% 21% 34%;
+            border-color: #f3b07a;
+            border-style: dashed;
+            animation: urbanmind-route 10s linear infinite;
+          }
+          .urbanmind-node {
+            position: absolute;
+            width: 14px;
+            height: 14px;
+            border: 3px solid #fff8ed;
+            border-radius: 50%;
+            background: #a93f24;
+            box-shadow: 0 0 0 8px rgba(169, 63, 36, 0.16);
+          }
+          .urbanmind-node.one { top: 20%; left: 19%; }
+          .urbanmind-node.two { top: 44%; left: 56%; }
+          .urbanmind-node.three { right: 16%; bottom: 19%; }
+          .urbanmind-node.four { bottom: 24%; left: 17%; }
+          .urbanmind-route-label {
+            position: absolute;
+            right: 9%;
+            top: 14%;
+            padding: 0.55rem 0.75rem;
+            border: 1px solid rgba(255, 248, 237, 0.18);
+            border-radius: 999px;
+            background: rgba(24, 49, 40, 0.72);
+            color: #fff8ed;
+            font-size: 0.78rem;
+            font-weight: 650;
+          }
+          @keyframes urbanmind-rise {
+            from { opacity: 0; transform: translateY(18px); }
+            to { opacity: 1; transform: translateY(0); }
+          }
+          @keyframes urbanmind-route {
+            to { transform: rotate(347deg); }
+          }
+          @media (max-width: 760px) {
+            .urbanmind-hero {
+              grid-template-columns: 1fr;
+              min-height: auto;
+              padding: 1.75rem;
+            }
+            .urbanmind-network {
+              min-height: 220px;
+            }
+          }
+          @media (prefers-reduced-motion: reduce) {
+            .urbanmind-kicker,
+            .urbanmind-hero h1,
+            .urbanmind-lede,
+            .urbanmind-network {
+              animation: none;
+            }
+            .urbanmind-network::after {
+              animation: none;
+            }
+          }
+        </style>
+        <section class="urbanmind-hero" aria-labelledby="urbanmind-hero-title">
+          <div>
+            <p class="urbanmind-kicker">Planning intelligence for better places</p>
+            <h1 id="urbanmind-hero-title">Turn local context into <em>clearer decisions.</em></h1>
+            <p class="urbanmind-lede">
+              Map the streets, test practical alternatives, compare costs, and explain the
+              trade-offs behind your recommendations in one focused workspace.
+            </p>
+          </div>
+          <div class="urbanmind-network" aria-hidden="true">
+            <span class="urbanmind-node one"></span>
+            <span class="urbanmind-node two"></span>
+            <span class="urbanmind-node three"></span>
+            <span class="urbanmind-node four"></span>
+            <span class="urbanmind-route-label">Evidence → options → outcomes</span>
+          </div>
+        </section>
+        """
+    )
+    with st.container(horizontal=True, horizontal_alignment="left", gap="medium"):
+        if st.button(
+            "Start planning",
+            icon=":material/arrow_forward:",
+            type="primary",
+            width="stretch",
+        ):
+            st.session_state["urbanmind_landing_complete"] = True
+            st.rerun()
+        if st.button(
+            "View projects",
+            icon=":material/folder_open:",
+            width="stretch",
+        ):
+            st.session_state["urbanmind_landing_complete"] = True
+            st.rerun()
+
+    st.space("large")
+    st.subheader("A connected planning workflow", icon=":material/route:")
+    feature_columns = st.columns(3, gap="large")
+    features = [
+        (
+            "Map the context",
+            "explore",
+            "Bring in compact street networks and mapped facilities without losing sight of data gaps.",
+        ),
+        (
+            "Compare alternatives",
+            "design_services",
+            "Shape measurable options, edit quantities, and test cost scenarios against the project budget.",
+        ),
+        (
+            "Explain the outcome",
+            "analytics",
+            "Turn assumptions, evidence, estimates, and recommendations into a clear report.",
+        ),
+    ]
+    for column, (title, icon, description) in zip(feature_columns, features):
+        with column.container(border=True, height="stretch"):
+            st.markdown(f":material/{icon}:")
+            st.markdown(f"**{title}**")
+            st.write(description)
+
+    st.caption(
+        "Built for early-stage planning. Results are illustrative and should be reviewed "
+        "with local data and qualified professionals."
+    )
+
+
 def _workspace_home():
-    st.badge("Neighborhood planning workspace", icon=":material/location_city:", color="blue")
+    st.badge("Neighborhood planning workspace", icon=":material/location_city:", color="orange")
     st.title("UrbanMind", icon=":material/map:")
     st.write(
         "Turn mapped city context into a clear planning study. Explore the street network, "
@@ -129,65 +326,74 @@ def _workspace_home():
     )
     st.caption("Cloud-saved projects · OpenStreetMap context · Transparent planning estimates")
     st.space("medium")
-    left, right = st.columns([1.15, 1], gap="large")
-    with left:
-        st.subheader("Your projects", icon=":material/folder:")
-        st.caption("Open a saved study or continue where you left off.")
-        try:
-            projects = list_projects()
-        except StorageError as exc:
-            st.error(f"Could not load projects: {exc}", icon=":material/cloud_off:")
-            projects = []
-        if not projects:
-            st.info("Create a planning project to get started.")
-        for item in projects:
-            with st.container(border=True):
-                c1, c2 = st.columns([3, 1], vertical_alignment="center")
-                with c1:
-                    st.markdown(f"**{item['name']}**")
-                    st.caption(f"{_format_project_type(item)} · {item['location']}")
-                    if item.get("description"):
-                        st.write(item["description"])
-                with c2:
-                    if st.button(
-                        "Open",
-                        icon=":material/arrow_forward:",
-                        key=f"open_{item['id']}",
-                        type="primary",
-                        width="stretch",
-                    ):
-                        st.session_state["urbanmind_project_id"] = item["id"]
-                        st.session_state["urbanmind_page"] = NAV_ITEMS[0]
-                        st.rerun()
-    with right:
-        st.subheader("Start a project", icon=":material/add_circle:")
-        st.caption("Define the place, scope, and planning priorities.")
+    with st.container(border=True):
+        st.subheader("Create a planning study", icon=":material/add_circle:")
+        st.caption("Start with the place and scope. You can refine assumptions as the evidence comes in.")
         project_type = st.segmented_control(
             "Project type",
             PROJECT_TYPE_OPTIONS,
             default="City improvement",
             key="create_project_type",
         ) or "City improvement"
-        with st.form("create_project_form", border=True):
-            name = st.text_input("Project name", placeholder="e.g. Downtown access plan", max_chars=100, required=True)
-            description = st.text_area("Description", placeholder="What do you want this project to explore?", max_chars=1000)
-            location = st.text_input("City, neighborhood, or coordinates (lat, lon)", value="Berkeley, California, USA", required=True,
-                                     help="Use a place name or decimal coordinates such as 37.8708, -122.2729.")
-            area_width = st.selectbox("Street network area", AREA_WIDTHS_M, index=0,
-                                      format_func=lambda value: f"{value:,} m square · compact import" if value == 800 else f"{value / 1000:g} km square")
-            budget_default = 6_500_000_000 if project_type == "New community" else 5_000_000
-            budget = st.number_input("Planning budget (USD)", min_value=0, value=budget_default,
-                                     step=250_000 if project_type == "City improvement" else 50_000_000)
-            objective_labels = st.multiselect("Project objectives", list(OBJECTIVE_LABELS.values()),
-                                              default=["Walking access", "Cost control"])
+        with st.form("create_project_form", border=False):
+            identity = st.columns([1.4, 1], gap="large")
+            with identity[0]:
+                name = st.text_input(
+                    "Project name",
+                    placeholder="e.g. Downtown access plan",
+                    max_chars=100,
+                    required=True,
+                )
+            with identity[1]:
+                location = st.text_input(
+                    "City, neighborhood, or coordinates",
+                    value="Berkeley, California, USA",
+                    required=True,
+                    help="Use a place name or decimal coordinates such as 37.8708, -122.2729.",
+                )
+            description = st.text_area(
+                "Study brief",
+                placeholder="What should this planning study investigate?",
+                max_chars=1000,
+            )
+            scope = st.columns([1, 1, 1.4], gap="large")
+            with scope[0]:
+                area_width = st.selectbox(
+                    "Street network area",
+                    AREA_WIDTHS_M,
+                    index=0,
+                    format_func=lambda value: f"{value:,} m square · compact"
+                    if value == 800
+                    else f"{value / 1000:g} km square",
+                )
+            with scope[1]:
+                budget_default = 6_500_000_000 if project_type == "New community" else 5_000_000
+                budget = st.number_input(
+                    "Planning budget (USD)",
+                    min_value=0,
+                    value=budget_default,
+                    step=250_000 if project_type == "City improvement" else 50_000_000,
+                )
+            with scope[2]:
+                objective_labels = st.multiselect(
+                    "Project objectives",
+                    list(OBJECTIVE_LABELS.values()),
+                    default=["Walking access", "Cost control"],
+                )
             community = {}
             problems = []
             if project_type == "New community":
                 st.markdown("**Community brief**")
-                population = st.number_input("Target population", min_value=100, max_value=1_000_000, value=15000, step=500)
-                density = st.number_input("Residential density (homes per hectare)", min_value=1.0, max_value=100.0, value=30.0, step=5.0)
-                household_size = st.number_input("Average household size", min_value=1.0, max_value=8.0, value=2.4, step=0.1)
-                housing_types = st.multiselect("Housing types", ["Apartments", "Townhomes", "Detached", "Accessory units"], default=["Apartments", "Townhomes", "Detached"])
+                community_inputs = st.columns(3, gap="large")
+                with community_inputs[0]:
+                    population = st.number_input("Target population", min_value=100, max_value=1_000_000, value=15000, step=500)
+                    density = st.number_input("Residential density (homes per hectare)", min_value=1.0, max_value=100.0, value=30.0, step=5.0)
+                with community_inputs[1]:
+                    household_size = st.number_input("Average household size", min_value=1.0, max_value=8.0, value=2.4, step=0.1)
+                    housing_types = st.multiselect("Housing types", ["Apartments", "Townhomes", "Detached", "Accessory units"], default=["Apartments", "Townhomes", "Detached"])
+                with community_inputs[2]:
+                    transit_preference = st.selectbox("Transit preference", ["Frequent bus", "Bus rapid transit", "Rail connection", "Flexible / undecided"])
+                    road_standard = st.selectbox("Street approach", ["Connected local street grid", "Low-speed neighborhood streets", "Transit-oriented main streets"])
                 col_a, col_b = st.columns(2)
                 with col_a:
                     commercial_share = st.slider("Commercial land share", 0.02, 0.20, 0.06, 0.01)
@@ -197,8 +403,6 @@ def _workspace_home():
                     community_facilities = st.number_input("Other public facilities", min_value=0, max_value=100, value=2)
                     transit_stops = st.number_input("Transit stops", min_value=0, max_value=200, value=max(1, round(population / 5000)))
                     cycleway_share = st.slider("Street length with cycleways", 0.0, 1.0, 0.65, 0.05)
-                transit_preference = st.selectbox("Transit preference", ["Frequent bus", "Bus rapid transit", "Rail connection", "Flexible / undecided"])
-                road_standard = st.selectbox("Street approach", ["Connected local street grid", "Low-speed neighborhood streets", "Transit-oriented main streets"])
                 pedestrian_priority = st.selectbox("Walking and cycling approach", ["Protected routes and continuous sidewalks", "Pedestrian-first shared streets", "Balanced local access"])
                 community = {"population": int(population), "density_homes_per_ha": float(density),
                              "household_size": float(household_size), "housing_types": housing_types,
@@ -211,20 +415,64 @@ def _workspace_home():
                 selected_problems = st.multiselect("Problems to investigate", list(ISSUE_LABELS.values()),
                                                    default=["Walking access", "Public transport", "Cycling access"])
                 problems = [key for key, label in ISSUE_LABELS.items() if label in selected_problems]
-            submitted = st.form_submit_button("Create project", type="primary", width="stretch")
-        if submitted:
-            try:
-                objectives = [key for key, label in OBJECTIVE_LABELS.items() if label in objective_labels]
-                item = create_project(name=name, description=description, location=location,
-                                      project_type=project_type, objectives=objectives,
-                                      budget_usd=float(budget), area_width_m=int(area_width),
-                                      community=community, problems=problems)
-                st.session_state["urbanmind_project_id"] = item["id"]
-                st.session_state["urbanmind_page"] = NAV_ITEMS[0]
-                st.success("Project created and saved.")
-                st.rerun()
-            except (ValueError, StorageError) as exc:
-                st.error(str(exc))
+            submitted = st.form_submit_button(
+                "Create project",
+                icon=":material/add:",
+                type="primary",
+                width="stretch",
+            )
+            if submitted:
+                try:
+                    objectives = [key for key, label in OBJECTIVE_LABELS.items() if label in objective_labels]
+                    item = create_project(name=name, description=description, location=location,
+                                          project_type=project_type, objectives=objectives,
+                                          budget_usd=float(budget), area_width_m=int(area_width),
+                                          community=community, problems=problems)
+                    st.session_state["urbanmind_project_id"] = item["id"]
+                    st.session_state["urbanmind_page"] = NAV_ITEMS[0]
+                    st.success("Project created and saved.")
+                    st.rerun()
+                except (ValueError, StorageError) as exc:
+                    st.error(str(exc))
+
+    st.space("large")
+    st.subheader("Your projects", icon=":material/folder:")
+    st.caption("Open a saved study or continue where you left off.")
+    try:
+        projects = list_projects()
+    except StorageError as exc:
+        st.error(f"Could not load projects: {exc}", icon=":material/cloud_off:")
+        projects = []
+    if not projects:
+        with st.container(border=True):
+            st.markdown(":material/description:")
+            st.markdown("**No studies yet**")
+            st.caption("Create your first project above. It will appear here with its type, location, and latest details.")
+    else:
+        project_grid = st.grid("auto", min_column_width=280, gap="medium")
+        for item in projects:
+            with project_grid.cell():
+                with st.container(border=True, height="stretch"):
+                    st.badge(
+                        _format_project_type(item),
+                        icon=":material/location_city:",
+                        color="orange",
+                    )
+                    st.markdown(f"### {item['name']}")
+                    st.caption(item["location"])
+                    if item.get("description"):
+                        st.write(item["description"])
+                    st.space("stretch")
+                    if st.button(
+                        "Open project",
+                        icon=":material/arrow_forward:",
+                        key=f"open_{item['id']}",
+                        type="primary",
+                        width="stretch",
+                    ):
+                        st.session_state["urbanmind_project_id"] = item["id"]
+                        st.session_state["urbanmind_page"] = NAV_ITEMS[0]
+                        st.rerun()
     st.space("large")
     st.subheader("From context to report", icon=":material/route:")
     st.caption("A simple workflow keeps the evidence and assumptions visible at every step.")
@@ -817,7 +1065,7 @@ def _project_workspace(project):
     if notice:
         st.info(notice)
     with st.container(horizontal=True, vertical_alignment="center"):
-        st.badge(_format_project_type(project), icon=":material/location_city:", color="blue")
+        st.badge(_format_project_type(project), icon=":material/location_city:", color="orange")
         st.badge(f"Budget {_money(project.get('budget_usd', 0))}", icon=":material/payments:", color="green")
     if page == "City Explorer":
         _city_explorer(project)
@@ -839,7 +1087,9 @@ def _project_workspace(project):
     st.caption("OpenStreetMap data © contributors · Convex project storage · Illustrative planning estimates only")
 
 
-if "urbanmind_project_id" not in st.session_state:
+if not st.session_state.get("urbanmind_landing_complete", False):
+    _landing_page()
+elif "urbanmind_project_id" not in st.session_state:
     _workspace_home()
 else:
     try:

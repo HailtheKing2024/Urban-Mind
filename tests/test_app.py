@@ -62,7 +62,8 @@ class AppWorkflowTests(unittest.TestCase):
                 storage.PROJECTS_DIR = Path(temp)
                 app = AppTest.from_file(str(Path(__file__).resolve().parents[1] / "app.py"), default_timeout=45).run()
                 self.assertFalse(app.exception)
-                self.assertIn("UrbanMind", [item.value for item in app.title])
+                self.assertTrue(any("Turn local context" in item.value for item in app.html))
+                app.button[0].click().run()
                 self.assertTrue(any(button.label == "Create project" for button in app.button))
         finally:
             storage.PROJECTS_DIR = original
@@ -80,6 +81,7 @@ class AppWorkflowTests(unittest.TestCase):
                 str(Path(__file__).resolve().parents[1] / "app.py"),
                 default_timeout=45,
             ).run()
+            app.button[0].click().run()
         self.assertFalse(app.exception)
         self.assertIn(
             "Could not load projects: Convex is not configured.",
@@ -92,6 +94,7 @@ class AppWorkflowTests(unittest.TestCase):
             with TemporaryDirectory() as temp:
                 storage.PROJECTS_DIR = Path(temp)
                 app = AppTest.from_file(str(Path(__file__).resolve().parents[1] / "app.py"), default_timeout=45).run()
+                app.button[0].click().run()
                 app.text_input[0].set_value("Berkeley complete streets")
                 app.button[0].click().run()
                 self.assertFalse(app.exception)
@@ -127,6 +130,7 @@ class AppWorkflowTests(unittest.TestCase):
                 app_path = str(Path(__file__).resolve().parents[1] / "app.py")
                 for page in ["City Explorer", "Analysis", "Design Studio", "Cost Estimator", "Simulation Lab", "AI Planner", "Comparison", "Reports"]:
                     app = AppTest.from_file(app_path, default_timeout=45)
+                    app.session_state["urbanmind_landing_complete"] = True
                     app.session_state["urbanmind_project_id"] = project["id"]
                     app.session_state["urbanmind_page"] = page
                     app.session_state[f"urbanmind_graph_{project['id']}"] = graph
@@ -173,6 +177,7 @@ class AppWorkflowTests(unittest.TestCase):
                                  "green_area_m2": 10000, "items": [], "feature_count": 7,
                                  "trail_length_m": 1500, "building_footprints_included": False}
                 app = AppTest.from_file(str(Path(__file__).resolve().parents[1] / "app.py"), default_timeout=45)
+                app.session_state["urbanmind_landing_complete"] = True
                 app.session_state["urbanmind_project_id"] = project["id"]
                 app.session_state["urbanmind_page"] = "Analysis"
                 app.session_state[f"urbanmind_graph_{project['id']}"] = graph
@@ -205,6 +210,7 @@ class AppWorkflowTests(unittest.TestCase):
                                          analysis={"network": network, "features": None, "features_loaded": False,
                                                    "access": {}, "environment": {}, "needs": []})
                 app = AppTest.from_file(str(Path(__file__).resolve().parents[1] / "app.py"), default_timeout=45)
+                app.session_state["urbanmind_landing_complete"] = True
                 app.session_state["urbanmind_project_id"] = project["id"]
                 app.session_state["urbanmind_page"] = "Design Studio"
                 app.run()
