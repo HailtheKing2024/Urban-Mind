@@ -66,7 +66,7 @@ The suite covers startup, project creation and persistence, all workspace pages,
 
 ## Cloud later
 
-The app defaults to atomic local JSON project storage. It can also use Convex while the Streamlit interface continues to run locally. Convex mode requires a Convex deployment and internet access.
+The app uses Convex for project storage and requires a Convex deployment and internet access. Local JSON files are migration sources only and are no longer used for active project saves.
 
 ### Configure Convex for local use
 
@@ -75,12 +75,11 @@ The app defaults to atomic local JSON project storage. It can also use Convex wh
 3. Add the local deployment URL from `.env.local` to `.streamlit/secrets.toml`:
 
    ```toml
-   URBANMIND_STORAGE_BACKEND = "convex"
    CONVEX_URL = "http://127.0.0.1:3210"
    ```
 
    Localhost uses a fixed local workspace partition key, so it needs no cloud credentials. Convex data is stored on this computer under `.convex/`. The local backend must be running before Streamlit starts.
-4. Restart Streamlit. New projects and edits will be saved to Convex. Remove `URBANMIND_STORAGE_BACKEND` or set it to `local` to return to JSON storage.
+4. Restart Streamlit. New projects and edits will be saved to Convex.
 
 Existing `.urbanmind/projects/*.json` files are never uploaded automatically. To copy them, configure Convex, then run a dry run followed by the explicit upload command:
 

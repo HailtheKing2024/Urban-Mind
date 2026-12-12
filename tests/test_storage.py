@@ -1,5 +1,6 @@
 from pathlib import Path
 from tempfile import TemporaryDirectory
+import json
 import os
 import unittest
 from unittest.mock import patch
@@ -43,6 +44,14 @@ def sample_project(project_id="b8fc7504-494a-4c32-9bc6-f8a98f6eef31", **updates)
     }
 
 
+def write_local_project(project: dict) -> None:
+    storage.PROJECTS_DIR.mkdir(parents=True, exist_ok=True)
+    (storage.PROJECTS_DIR / f"{project['id']}.json").write_text(
+        json.dumps(project),
+        encoding="utf-8",
+    )
+
+
 class ProjectStorageTests(unittest.TestCase):
     def setUp(self):
         self.temp = TemporaryDirectory()
@@ -55,22 +64,37 @@ class ProjectStorageTests(unittest.TestCase):
         self.temp.cleanup()
         storage._make_convex_client.cache_clear()
 
-    def test_local_json_remains_default_and_round_trips(self):
-        with patch.dict(os.environ, {}, clear=False):
-            os.environ.pop("URBANMIND_STORAGE_BACKEND", None)
-            project = sample_project()
-            self.assertEqual(storage.storage_backend(), "local")
+    def test_convex_is_the_only_active_storage_backend(self):
+        project = sample_project()
+        with patch.dict(os.environ, {"CONVEX_OWNER_KEY": "x" * 32}, clear=False), patch(
+            "projects.storage._convex_client", return_value=self.client
+        ):
+            self.assertEqual(storage.storage_backend(), "convex")
             self.assertEqual(storage.save_project(project), project)
             self.assertEqual(storage.load_project(project["id"]), project)
             self.assertEqual(storage.list_projects(), [project])
             self.assertTrue(storage.delete_project(project["id"]))
             self.assertFalse(storage.delete_project(project["id"]))
+        self.assertEqual(list(Path(self.temp.name).glob("*.json")), [])
+
+    def test_missing_secrets_file_falls_back_to_environment(self):
+        with patch.dict(os.environ, {"CONVEX_URL": "https://example.convex.cloud"}, clear=True), patch(
+            "streamlit.runtime.secrets.Secrets._parse",
+            side_effect=FileNotFoundError,
+        ):
+            self.assertEqual(storage._setting("CONVEX_URL"), "https://example.convex.cloud")
+
+        with patch.dict(os.environ, {}, clear=True), patch(
+            "streamlit.runtime.secrets.Secrets._parse",
+            side_effect=FileNotFoundError,
+        ):
+            self.assertIsNone(storage._setting("CONVEX_URL"))
 
     def test_convex_backend_lists_loads_and_saves_without_local_writes(self):
         project = sample_project()
         with patch.dict(
             os.environ,
-            {"URBANMIND_STORAGE_BACKEND": "convex", "CONVEX_OWNER_KEY": "x" * 32},
+            {"CONVEX_OWNER_KEY": "x" * 32},
         ), patch(
             "projects.storage._convex_client", return_value=self.client
         ):
@@ -90,7 +114,7 @@ class ProjectStorageTests(unittest.TestCase):
 
     def test_migration_dry_run_preserves_local_data_then_copies_idempotently(self):
         project = sample_project()
-        storage.save_project(project)
+        write_local_project(project)
         with patch.dict(os.environ, {"CONVEX_OWNER_KEY": "x" * 32}), patch(
             "projects.storage._convex_client", return_value=self.client
         ):
@@ -108,7 +132,7 @@ class ProjectStorageTests(unittest.TestCase):
 
     def test_migration_stops_on_conflict_unless_overwrite_is_requested(self):
         project = sample_project()
-        storage.save_project(project)
+        write_local_project(project)
         owner_key = "x" * 32
         self.client.projects[(owner_key, project["id"])] = sample_project(name="Different remote project")
         with patch.dict(os.environ, {"CONVEX_OWNER_KEY": owner_key}), patch(
@@ -129,7 +153,7 @@ class ProjectStorageTests(unittest.TestCase):
         self.assertEqual(storage.ConvexProjectStorage(self.client, "b" * 32).list_projects(), [second])
 
     def test_convex_configuration_errors_do_not_include_secret_values(self):
-        with patch.dict(os.environ, {"URBANMIND_STORAGE_BACKEND": "convex"}, clear=False):
+        with patch.dict(os.environ, {}, clear=False):
             os.environ.pop("CONVEX_URL", None)
             os.environ.pop("CONVEX_OWNER_KEY", None)
             with patch("projects.storage._convex_client", side_effect=storage.StorageConfigurationError("missing")):

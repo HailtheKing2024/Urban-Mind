@@ -13,7 +13,48 @@ from design.map_editor import validate_boundary
 import networkx as nx
 
 
+class FakeConvexClient:
+    def __init__(self):
+        self.projects = {}
+
+    def query(self, function_name, args):
+        if function_name == "projects:list":
+            return [
+                project
+                for (owner_key, _), project in self.projects.items()
+                if owner_key == args["ownerKey"]
+            ]
+        if function_name == "projects:get":
+            return self.projects.get((args["ownerKey"], args["projectId"]))
+        raise AssertionError(f"Unexpected Convex query: {function_name}")
+
+    def mutation(self, function_name, args):
+        if function_name == "projects:save":
+            self.projects[(args["ownerKey"], args["projectId"])] = args["project"]
+            return args["project"]
+        if function_name == "projects:remove":
+            return self.projects.pop((args["ownerKey"], args["projectId"]), None) is not None
+        raise AssertionError(f"Unexpected Convex mutation: {function_name}")
+
+
 class AppWorkflowTests(unittest.TestCase):
+    def setUp(self):
+        self.env_patcher = patch.dict(
+            os.environ,
+            {"CONVEX_OWNER_KEY": "x" * 32},
+        )
+        self.env_patcher.start()
+        self.convex_patcher = patch(
+            "projects.storage._convex_client",
+            return_value=FakeConvexClient(),
+        )
+        self.convex_patcher.start()
+
+    def tearDown(self):
+        self.convex_patcher.stop()
+        self.env_patcher.stop()
+        storage._make_convex_client.cache_clear()
+
     def test_workspace_starts_without_network_or_provider_credentials(self):
         original = storage.PROJECTS_DIR
         try:
@@ -29,7 +70,7 @@ class AppWorkflowTests(unittest.TestCase):
     def test_workspace_reports_convex_configuration_errors(self):
         with patch.dict(
             os.environ,
-            {"URBANMIND_STORAGE_BACKEND": "convex"},
+            {},
             clear=False,
         ), patch(
             "projects.storage._convex_client",

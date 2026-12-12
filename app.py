@@ -25,7 +25,7 @@ from network.routing import calculate_route
 from planning.community_planner import generate_community_designs
 from planning.improvement_planner import generate_improvement_designs
 from projects.manager import create_project, list_projects, load_project, update_project
-from projects.storage import StorageError, storage_backend
+from projects.storage import StorageError
 from reports.generator import project_report, report_json, report_markdown
 from simulation.comparison import compare_designs
 from simulation.environment import estimate_emissions
@@ -783,8 +783,7 @@ def _project_workspace(project):
     elif page == "Reports":
         _reports_page(project)
     st.divider()
-    storage_label = "Convex project storage" if storage_backend() == "convex" else "Local JSON project storage"
-    st.caption(f"OpenStreetMap data © contributors · {storage_label} · Illustrative planning estimates only")
+    st.caption("OpenStreetMap data © contributors · Convex project storage · Illustrative planning estimates only")
 
 
 if "urbanmind_project_id" not in st.session_state:

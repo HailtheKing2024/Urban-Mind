@@ -15,12 +15,13 @@ def api_key() -> str | None:
     """Read the key without displaying it or requiring secrets.toml to exist."""
     try:
         import streamlit as st
-
+    except ImportError:
+        return os.getenv("NVIDIA_API_KEY")
+    try:
         value = st.secrets.get("NVIDIA_API_KEY")
-        if value:
-            return str(value)
-    except Exception:  # Streamlit raises when the optional secrets file is absent.
-        pass
+    except FileNotFoundError:
+        return os.getenv("NVIDIA_API_KEY")
+    return str(value) if value else os.getenv("NVIDIA_API_KEY")
     return os.getenv("NVIDIA_API_KEY")
 
 

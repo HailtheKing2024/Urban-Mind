@@ -1,4 +1,5 @@
 import json
+import os
 import unittest
 from pathlib import Path
 from tempfile import TemporaryDirectory
@@ -25,6 +26,28 @@ from simulation.comparison import compare_designs
 from simulation.simulator import simulate_design
 
 
+class FakeConvexClient:
+    def __init__(self):
+        self.projects = {}
+
+    def query(self, function_name, args):
+        if function_name == "projects:list":
+            return [
+                project
+                for (owner_key, _), project in self.projects.items()
+                if owner_key == args["ownerKey"]
+            ]
+        if function_name == "projects:get":
+            return self.projects.get((args["ownerKey"], args["projectId"]))
+        raise AssertionError(f"Unexpected Convex query: {function_name}")
+
+    def mutation(self, function_name, args):
+        if function_name == "projects:save":
+            self.projects[(args["ownerKey"], args["projectId"])] = args["project"]
+            return args["project"]
+        raise AssertionError(f"Unexpected Convex mutation: {function_name}")
+
+
 class PlanningSystemTests(unittest.TestCase):
     def test_decimal_coordinates_resolve_without_geocoding(self):
         self.assertEqual(parse_coordinates("37.8708, -122.2729"), (37.8708, -122.2729))
@@ -39,16 +62,20 @@ class PlanningSystemTests(unittest.TestCase):
     def test_project_lifecycle_is_persisted_and_validated(self):
         original = storage.PROJECTS_DIR
         try:
-            with TemporaryDirectory() as temp:
-                storage.PROJECTS_DIR = Path(temp)
-                project = create_project(name="Local study", description="", location="Berkeley", project_type="City improvement",
-                                         objectives=["walking"], budget_usd=1_000_000)
-                update_project(project, location_cost_factor=1.1, budget_usd=2_000_000)
-                loaded = load_project(project["id"])
-                self.assertEqual(loaded["budget_usd"], 2_000_000)
-                self.assertEqual(loaded["location_cost_factor"], 1.1)
-                with self.assertRaises(ValueError):
-                    update_project(loaded, name=" ")
+            with patch.dict(os.environ, {"CONVEX_OWNER_KEY": "x" * 32}), patch(
+                "projects.storage._convex_client",
+                return_value=FakeConvexClient(),
+            ):
+                with TemporaryDirectory() as temp:
+                    storage.PROJECTS_DIR = Path(temp)
+                    project = create_project(name="Convex study", description="", location="Berkeley", project_type="City improvement",
+                                             objectives=["walking"], budget_usd=1_000_000)
+                    update_project(project, location_cost_factor=1.1, budget_usd=2_000_000)
+                    loaded = load_project(project["id"])
+                    self.assertEqual(loaded["budget_usd"], 2_000_000)
+                    self.assertEqual(loaded["location_cost_factor"], 1.1)
+                    with self.assertRaises(ValueError):
+                        update_project(loaded, name=" ")
         finally:
             storage.PROJECTS_DIR = original
 

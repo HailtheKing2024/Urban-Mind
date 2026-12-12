@@ -5,7 +5,6 @@ from __future__ import annotations
 import json
 import os
 import re
-import tempfile
 from functools import lru_cache
 from pathlib import Path
 from urllib.parse import urlparse
@@ -29,12 +28,6 @@ class StorageConfigurationError(StorageError):
     """Storage mode is enabled but its required configuration is missing."""
 
 
-def _path(project_id: str) -> Path:
-    if not _PROJECT_ID.fullmatch(project_id):
-        raise ValueError("Invalid project identifier.")
-    return PROJECTS_DIR / f"{project_id}.json"
-
-
 def _setting(name: str) -> str | None:
     value = os.getenv(name)
     if value and value.strip():
@@ -46,18 +39,16 @@ def _setting(name: str) -> str | None:
         import streamlit as st
     except ImportError:
         return None
-    value = st.secrets.get(name)
+    try:
+        value = st.secrets.get(name)
+    except FileNotFoundError:
+        return None
     return str(value).strip() if value and str(value).strip() else None
 
 
 def storage_backend() -> str:
-    """Return the selected backend; local JSON remains the safe default."""
-    backend = (_setting("URBANMIND_STORAGE_BACKEND") or "local").lower()
-    if backend not in {"local", "convex"}:
-        raise StorageConfigurationError(
-            "URBANMIND_STORAGE_BACKEND must be either 'local' or 'convex'."
-        )
-    return backend
+    """Return the only supported project storage backend."""
+    return "convex"
 
 
 @lru_cache(maxsize=2)
@@ -180,65 +171,23 @@ def list_local_projects() -> list[dict]:
 
 
 def list_projects() -> list[dict]:
-    if storage_backend() == "convex":
-        return ConvexProjectStorage().list_projects()
-    return _list_local_projects()
-
-
-def _load_local_project(project_id: str) -> dict:
-    path = _path(project_id)
-    try:
-        project = json.loads(path.read_text(encoding="utf-8"))
-    except FileNotFoundError as exc:
-        raise KeyError("Project not found.") from exc
-    if project.get("id") != project_id:
-        raise ValueError("Project file does not match its identifier.")
-    return project
+    return ConvexProjectStorage().list_projects()
 
 
 def load_project(project_id: str) -> dict:
-    if storage_backend() == "convex":
-        project = ConvexProjectStorage().load_project(project_id)
-        if project is None:
-            raise KeyError("Project not found.")
-        return project
-    return _load_local_project(project_id)
-
-
-def _save_local_project(project: dict) -> dict:
-    project_id = str(project.get("id", ""))
-    path = _path(project_id)
-    PROJECTS_DIR.mkdir(parents=True, exist_ok=True)
-    encoded = json.dumps(project, ensure_ascii=False, indent=2, allow_nan=False)
-    handle, temp_name = tempfile.mkstemp(prefix=f".{project_id}.", suffix=".tmp", dir=PROJECTS_DIR)
-    try:
-        with os.fdopen(handle, "w", encoding="utf-8") as stream:
-            stream.write(encoded)
-            stream.flush()
-            os.fsync(stream.fileno())
-        os.replace(temp_name, path)
-    finally:
-        if os.path.exists(temp_name):
-            os.unlink(temp_name)
+    project = ConvexProjectStorage().load_project(project_id)
+    if project is None:
+        raise KeyError("Project not found.")
     return project
 
 
 def save_project(project: dict) -> dict:
-    if storage_backend() == "convex":
-        return ConvexProjectStorage().save_project(project)
-    return _save_local_project(project)
+    return ConvexProjectStorage().save_project(project)
 
 
 def delete_project(project_id: str) -> bool:
-    """Delete one project from the active backend; return false when it is absent."""
-    if storage_backend() == "convex":
-        return ConvexProjectStorage().delete_project(project_id)
-    path = _path(project_id)
-    try:
-        path.unlink()
-    except FileNotFoundError:
-        return False
-    return True
+    """Delete one project; return false when it is absent."""
+    return ConvexProjectStorage().delete_project(project_id)
 
 
 def migrate_local_projects_to_convex(*, dry_run: bool = True, overwrite: bool = False) -> dict[str, int]:
