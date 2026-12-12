@@ -1,5 +1,6 @@
 from pathlib import Path
 from tempfile import TemporaryDirectory
+import os
 import unittest
 from unittest.mock import patch
 
@@ -24,6 +25,25 @@ class AppWorkflowTests(unittest.TestCase):
                 self.assertTrue(any(button.label == "Create project" for button in app.button))
         finally:
             storage.PROJECTS_DIR = original
+
+    def test_workspace_reports_convex_configuration_errors(self):
+        with patch.dict(
+            os.environ,
+            {"URBANMIND_STORAGE_BACKEND": "convex"},
+            clear=False,
+        ), patch(
+            "projects.storage._convex_client",
+            side_effect=storage.StorageConfigurationError("Convex is not configured."),
+        ):
+            app = AppTest.from_file(
+                str(Path(__file__).resolve().parents[1] / "app.py"),
+                default_timeout=45,
+            ).run()
+        self.assertFalse(app.exception)
+        self.assertIn(
+            "Could not load projects: Convex is not configured.",
+            [item.value for item in app.error],
+        )
 
     def test_create_project_form_saves_and_opens_workspace(self):
         original = storage.PROJECTS_DIR

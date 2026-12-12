@@ -66,7 +66,32 @@ The suite covers startup, project creation and persistence, all workspace pages,
 
 ## Cloud later
 
-This workspace is configured for local use. A future cloud deployment will need persistent project storage, a connected repository, hosted secret management, and a deployment-specific OSM data policy. Live traffic is intentionally unconfigured until a provider is selected. Advanced network simulation remains progressive rather than a requirement for this local version.
+The app defaults to atomic local JSON project storage. It can also use Convex while the Streamlit interface continues to run locally. Convex mode requires a Convex deployment and internet access.
+
+### Configure Convex for local use
+
+1. Install the JavaScript CLI dependency with `npm install` (Node.js 22 or newer is required for the Convex CLI).
+2. Run `npm run convex:dev`. On first setup, choose **Start without an account (run Convex locally)**. Keep this command running while you use UrbanMind; it serves the local database and watches the functions in `convex/`.
+3. Add the local deployment URL from `.env.local` to `.streamlit/secrets.toml`:
+
+   ```toml
+   URBANMIND_STORAGE_BACKEND = "convex"
+   CONVEX_URL = "http://127.0.0.1:3210"
+   ```
+
+   Localhost uses a fixed local workspace partition key, so it needs no cloud credentials. Convex data is stored on this computer under `.convex/`. The local backend must be running before Streamlit starts.
+4. Restart Streamlit. New projects and edits will be saved to Convex. Remove `URBANMIND_STORAGE_BACKEND` or set it to `local` to return to JSON storage.
+
+Existing `.urbanmind/projects/*.json` files are never uploaded automatically. To copy them, configure Convex, then run a dry run followed by the explicit upload command:
+
+```powershell
+.venv/Scripts/python.exe -m projects.migrate
+.venv/Scripts/python.exe -m projects.migrate --apply
+```
+
+The migration retains local files, skips identical projects, and stops on conflicts. `--overwrite` is available only with `--apply`. Each Convex project is limited to a conservative 900 KB payload; raw road graphs and map caches remain local.
+
+For a future private Vercel deployment, deploy the Convex functions with `npm run convex:deploy` using a production `CONVEX_DEPLOY_KEY`. Remote Convex mode requires a random `CONVEX_OWNER_KEY` secret and is suitable only for a private single-user app; a public or multi-user launch needs an authentication provider and JWT-validated owner-scoped functions before deployment. Live traffic remains unconfigured until a provider is selected; the Convex project store does not change OSM/Overpass road-network imports.
 
 ## Code layout
 

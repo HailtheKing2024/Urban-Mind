@@ -1,11 +1,16 @@
 __pycache__/
 *.py[cod]
 .venv/
+node_modules/
 .uv-cache/
+.npm-cache/
+.npm-bootstrap/
+.convex/
 .cache/
 cache/
 .urbanmind/
 .env
+.env.local
 .streamlit/secrets.toml
 .pytest_cache/
 *.gpkg

@@ -8,3 +8,4 @@ folium>=0.19,<2
 streamlit-folium>=0.25,<1
 requests>=2.32,<3
 pandas>=2.2,<4
+convex==0.8.1

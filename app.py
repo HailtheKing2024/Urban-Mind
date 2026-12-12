@@ -25,6 +25,7 @@ from network.routing import calculate_route
 from planning.community_planner import generate_community_designs
 from planning.improvement_planner import generate_improvement_designs
 from projects.manager import create_project, list_projects, load_project, update_project
+from projects.storage import StorageError, storage_backend
 from reports.generator import project_report, report_json, report_markdown
 from simulation.comparison import compare_designs
 from simulation.environment import estimate_emissions
@@ -70,6 +71,14 @@ def _fetch_graph(project):
     return graph
 
 
+def _update_project(project, **fields):
+    try:
+        return update_project(project, **fields)
+    except StorageError as exc:
+        st.error(f"Could not save this project: {exc}", icon=":material/cloud_off:")
+        st.stop()
+
+
 def _run_analysis(project, graph):
     network = analyze_network(graph)
     access = summarize_features(None)
@@ -84,7 +93,7 @@ def _run_analysis(project, graph):
         "feature_query_error": None,
         "coverage_note": "Street-network measures use mapped OSM roads and tags. Supporting city assets are a separate, slower query.",
     }
-    return update_project(project, analysis=project["analysis"])
+    return _update_project(project, analysis=project["analysis"])
 
 
 def _load_city_assets(project, include_buildings=False):
@@ -100,7 +109,7 @@ def _load_city_assets(project, include_buildings=False):
                      "environment": environment, "transit": summarize_transit(features),
                      "needs": needs, "feature_query_error": None,
                      "coverage_note": "Mapped OSM tags and features only. Missing tags do not prove infrastructure is absent."})
-    return update_project(project, analysis=analysis)
+    return _update_project(project, analysis=analysis)
 
 
 def _format_project_type(project):
@@ -114,7 +123,11 @@ def _workspace_home():
     left, right = st.columns([1.15, 1], gap="large")
     with left:
         st.subheader("Your projects")
-        projects = list_projects()
+        try:
+            projects = list_projects()
+        except StorageError as exc:
+            st.error(f"Could not load projects: {exc}", icon=":material/cloud_off:")
+            projects = []
         if not projects:
             st.info("Create a planning project to get started.")
         for item in projects:
@@ -132,7 +145,12 @@ def _workspace_home():
                         st.rerun()
     with right:
         st.subheader("Create a project")
-        project_type = st.segmented_control("Project type", PROJECT_TYPE_OPTIONS, default="City improvement", key="create_project_type")
+        project_type = st.segmented_control(
+            "Project type",
+            PROJECT_TYPE_OPTIONS,
+            default="City improvement",
+            key="create_project_type",
+        ) or "City improvement"
         with st.form("create_project_form", border=True):
             name = st.text_input("Project name", placeholder="e.g. Downtown access plan", max_chars=100, required=True)
             description = st.text_area("Description", placeholder="What do you want this project to explore?", max_chars=1000)
@@ -186,9 +204,9 @@ def _workspace_home():
                                       community=community, problems=problems)
                 st.session_state["urbanmind_project_id"] = item["id"]
                 st.session_state["urbanmind_page"] = NAV_ITEMS[0]
-                st.success("Project created and saved locally.")
+                st.success("Project created and saved.")
                 st.rerun()
-            except ValueError as exc:
+            except (ValueError, StorageError) as exc:
                 st.error(str(exc))
     st.divider()
     col_a, col_b, col_c = st.columns(3)
@@ -235,7 +253,7 @@ def _city_explorer(project):
             if st.button("Save drawn site boundary", type="primary", key=f"save_boundary_{project['id']}"):
                 try:
                     boundary = validate_boundary(drawings[-1])
-                    project = update_project(project, site_boundary=boundary, designs=[], optimization={})
+                    project = _update_project(project, site_boundary=boundary, designs=[], optimization={})
                     st.success(f"Site boundary saved · {boundary['area_ha']:.1f} hectares.")
                     st.rerun()
                 except (ValueError, KeyError, TypeError) as exc:
@@ -363,7 +381,7 @@ def _design_studio(project):
         st.error("Choose at least one intervention category before generating alternatives.")
     elif generate_clicked:
         objectives = [key for key, value in OBJECTIVE_LABELS.items() if value in objective_labels]
-        project = update_project(project, objectives=objectives,
+        project = _update_project(project, objectives=objectives,
                                  **({} if is_community else {"problems": selected_categories}))
         if is_community:
             designs = generate_community_designs(project.get("community", {}), project["site_boundary"]["area_ha"])
@@ -376,7 +394,7 @@ def _design_studio(project):
             categories = selected_categories
             network = {**project["analysis"].get("network", {}), **project["analysis"].get("access", {})}
             designs = generate_improvement_designs(network, needs, categories)
-        project = update_project(project, designs=designs, optimization={})
+        project = _update_project(project, designs=designs, optimization={})
         st.success("Three alternatives generated and saved to this project.")
     designs = project.get("designs", [])
     if not designs:
@@ -401,7 +419,7 @@ def _design_studio(project):
                 new_quantities = {str(row["quantity"]): float(row["amount"]) for row in edited.to_dict("records")}
                 design = {**design, "quantities": new_quantities}
             updated_designs.append(design)
-        project = update_project(project, designs=updated_designs, optimization={})
+        project = _update_project(project, designs=updated_designs, optimization={})
         st.success("Design quantities saved.")
     with st.expander("Planning assumptions"):
         for item in chosen.get("assumptions", []):
@@ -440,7 +458,7 @@ def _cost_page(project):
                              help="1.0 applies the listed baseline; adjust for a known local cost index.")
     if st.button("Save cost assumptions", type="primary"):
         overrides = {str(row["key"]): float(row["unit_cost_usd"]) for row in edited_costs.to_dict("records")}
-        project = update_project(project, unit_cost_overrides=overrides, location_cost_factor=float(factor), optimization={})
+        project = _update_project(project, unit_cost_overrides=overrides, location_cost_factor=float(factor), optimization={})
         st.success("Cost assumptions saved for every alternative in this project.")
     cost = estimate_design_cost(selected.get("quantities", {}), project.get("unit_cost_overrides"), factor)
     st.subheader(selected["name"])
@@ -612,7 +630,7 @@ def _ai_page(project, model):
                                                       project_type=project["project_type"],
                                                       budget_usd=float(project.get("budget_usd", 0)))
             retained = [item for item in designs if item.get("kind") != "ai_proposal"]
-            project = update_project(project, designs=retained + proposals, optimization={})
+            project = _update_project(project, designs=retained + proposals, optimization={})
             st.success(f"Generated {len(proposals)} bounded alternatives and saved them to the project.")
             st.rerun()
         except (RuntimeError, ValueError) as exc:
@@ -623,7 +641,7 @@ def _ai_page(project, model):
                 review = rank_designs(model=model, designs=prepared, objectives=project.get("objectives", []))
             optimization = dict(project.get("optimization") or {})
             optimization["ai_review"] = review
-            project = update_project(project, optimization=optimization)
+            project = _update_project(project, optimization=optimization)
             st.rerun()
         except (RuntimeError, ValueError) as exc:
             st.error(str(exc))
@@ -638,7 +656,7 @@ def _ai_page(project, model):
     if st.button("Run local objective optimizer", key=f"local_optimize_{project['id']}"):
         result = optimize_designs(designs, project.get("objectives", []), float(project.get("budget_usd", 0)),
                                   project.get("unit_cost_overrides"), float(project.get("location_cost_factor", 1.0)))
-        project = update_project(project, optimization={**(project.get("optimization") or {}), **result})
+        project = _update_project(project, optimization={**(project.get("optimization") or {}), **result})
         st.success("Local recommendation saved. See Comparison for the ranked alternatives.")
 
 
@@ -657,7 +675,7 @@ def _comparison_page(project):
     if st.button("Optimize for project objectives and budget", type="primary"):
         result = optimize_designs(designs, project.get("objectives", []), float(project.get("budget_usd", 0)),
                                   project.get("unit_cost_overrides"), float(project.get("location_cost_factor", 1.0)))
-        project = update_project(project, optimization={**(project.get("optimization") or {}), **result})
+        project = _update_project(project, optimization={**(project.get("optimization") or {}), **result})
         st.rerun()
     optimization = project.get("optimization") or {}
     if optimization.get("recommended_design_id"):
@@ -712,7 +730,7 @@ def _project_settings(project):
                     reset_fields["optimization"] = {}
                 if location_changed:
                     reset_fields["site_boundary"] = None
-                updated = update_project(project, name=name.strip(), location=location.strip(),
+                updated = _update_project(project, name=name.strip(), location=location.strip(),
                                          budget_usd=float(budget), area_width_m=int(width), **reset_fields)
                 if context_changed:
                     st.session_state.pop(_graph_key(project), None)
@@ -721,7 +739,7 @@ def _project_settings(project):
                     st.session_state["urbanmind_settings_notice"] = "Budget changed. Re-run optimization to refresh the recommendation."
                 st.success("Settings saved.")
                 st.rerun()
-            except ValueError as exc:
+            except (ValueError, StorageError) as exc:
                 st.error(str(exc))
 
 
@@ -765,7 +783,8 @@ def _project_workspace(project):
     elif page == "Reports":
         _reports_page(project)
     st.divider()
-    st.caption("OpenStreetMap data © contributors · Local project files are stored in `.urbanmind/projects/` · Illustrative planning estimates only")
+    storage_label = "Convex project storage" if storage_backend() == "convex" else "Local JSON project storage"
+    st.caption(f"OpenStreetMap data © contributors · {storage_label} · Illustrative planning estimates only")
 
 
 if "urbanmind_project_id" not in st.session_state:
@@ -776,6 +795,10 @@ else:
     except (KeyError, ValueError, OSError):
         st.session_state.pop("urbanmind_project_id", None)
         st.warning("That saved project could not be found. Choose or create a project.")
+        _workspace_home()
+    except StorageError as exc:
+        st.session_state.pop("urbanmind_project_id", None)
+        st.error(f"Could not load that project: {exc}", icon=":material/cloud_off:")
         _workspace_home()
     else:
         _project_workspace(active_project)

@@ -1,0 +1,14 @@
+{
+  "name": "urbanmind-convex-backend",
+  "private": true,
+  "engines": {
+    "node": ">=22"
+  },
+  "scripts": {
+    "convex:dev": "convex dev",
+    "convex:deploy": "convex deploy"
+  },
+  "devDependencies": {
+    "convex": "1.51.2"
+  }
+}
