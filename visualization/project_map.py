@@ -5,7 +5,7 @@ import math
 import folium
 import osmnx as ox
 from folium.plugins import Draw
-from shapely.geometry import LineString, box, mapping, shape
+from shapely.geometry import LineString, Point, box, mapping, shape
 
 from design.map_editor import boundary_geojson
 
@@ -37,50 +37,109 @@ def _conceptual_grid(boundary: dict, variant: str) -> dict:
     return {"type": "FeatureCollection", "features": lines}
 
 
-def _conceptual_layout(boundary: dict, design: dict) -> dict:
+def _building_footprints(boundary: dict, design: dict) -> dict:
+    """Create illustrative building footprints sized and placed within the proposed street blocks."""
     geometry = shape(boundary["geometry"])
     minx, miny, maxx, maxy = geometry.bounds
     center_lat = (miny + maxy) / 2
-
     spacing_m = 140 if "Compact" in design.get("name", "") else 220 if "Green" in design.get("name", "") else 180
     lat_step = spacing_m / 111_320
     lon_step = spacing_m / (111_320 * max(0.1, math.cos(math.radians(center_lat))))
     housing_types = design.get("requirements", {}).get("housing_types", []) or ["Homes"]
 
+    inset_lat = 24 / 111_320
+    inset_lon = 24 / (111_320 * max(0.1, math.cos(math.radians(center_lat))))
     features = []
-    rows = max(1, int(math.ceil((maxy - miny) / lat_step)))
-    cols = max(1, int(math.ceil((maxx - minx) / lon_step)))
     row = 0
     lat = miny
-    while lat < maxy:
+    while lat + lat_step <= maxy:
         col = 0
         lon = minx
-        while lon < maxx:
-            cell = geometry.intersection(box(lon, lat, lon + lon_step, lat + lat_step))
-            if not cell.is_empty:
-                rn = row / rows
-                cn = col / cols
+        while lon + lon_step <= maxx:
+            block = geometry.intersection(box(lon + inset_lon, lat + inset_lat,
+                                               lon + lon_step - inset_lon,
+                                               lat + lat_step - inset_lat))
+            if not block.is_empty and block.area > 0:
+                rn = (lat - miny) / max(lat_step, maxy - miny)
+                cn = (lon - minx) / max(lon_step, maxx - minx)
                 if cn < 0.16:
                     use = "Commercial"
-                    color = "#f59e0b"
+                    color = "#d97706"
+                    depth = 0.55
+                    count = 2
                 elif abs(rn - 0.5) < 0.16 and abs(cn - 0.5) < 0.18:
-                    use = "Civic / school"
-                    color = "#ef4444"
+                    use = "School / civic"
+                    color = "#dc2626"
+                    depth = 0.7
+                    count = 1
                 elif (row + col * 2) % 7 == 0:
-                    use = "Parks / green space"
-                    color = "#22c55e"
+                    use = "Park / green space"
+                    color = "#16a34a"
+                    depth = 0
+                    count = 0
                 else:
-                    housing = housing_types[(row * 3 + col) % len(housing_types)]
-                    use = housing
-                    color = {"Apartments": "#7c3aed", "Townhomes": "#3b82f6",
-                             "Detached": "#16a34a", "Accessory units": "#f97316"}.get(housing, "#60a5fa")
-                features.append({"type": "Feature", "properties": {"use": use, "color": color},
-                                 "geometry": mapping(cell)})
+                    use = housing_types[(row * 3 + col) % len(housing_types)]
+                    color = {"Apartments": "#5b4bdb", "Townhomes": "#2563eb",
+                             "Detached": "#64748b", "Accessory units": "#ea580c"}.get(use, "#64748b")
+                    depth = 0.25 if use == "Apartments" else 0.42
+                    count = 1 if use == "Apartments" else 3
+
+                if count:
+                    bounds = block.bounds
+                    bx1, by1, bx2, by2 = bounds
+                    if count == 1:
+                        candidates = [box(bx1, by1, bx2, by2)]
+                    else:
+                        width = (bx2 - bx1) / count
+                        candidates = [box(bx1 + i * width + inset_lon * 0.35,
+                                          by1 + inset_lat,
+                                          bx1 + (i + 1) * width - inset_lon * 0.35,
+                                          by1 + (by2 - by1) * depth)
+                                      for i in range(count)]
+                    for candidate in candidates:
+                        footprint = block.intersection(candidate)
+                        if not footprint.is_empty:
+                            features.append({"type": "Feature",
+                                             "properties": {"use": use, "color": color},
+                                             "geometry": mapping(footprint)})
+                elif geometry:
+                    features.append({"type": "Feature",
+                                     "properties": {"use": "Park / green space", "color": "#22c55e"},
+                                     "geometry": mapping(block)})
             col += 1
             lon += lon_step
         row += 1
         lat += lat_step
 
+    return {"type": "FeatureCollection", "features": features}
+
+
+def _network_connections(boundary: dict, graph) -> dict:
+    """Join boundary entrances to the nearest mapped road nodes."""
+    if graph is None or not graph.number_of_nodes():
+        return {"type": "FeatureCollection", "features": []}
+    geometry = shape(boundary["geometry"])
+    centroid = geometry.centroid
+    candidates = [centroid.coords[0]]
+    envelope = geometry.bounds
+    minx, miny, maxx, maxy = envelope
+    candidates.extend([((minx + maxx) / 2, miny), ((minx + maxx) / 2, maxy),
+                       (minx, (miny + maxy) / 2), (maxx, (miny + maxy) / 2)])
+
+    features = []
+    seen_nodes = set()
+    for lon, lat in candidates:
+        nearest = min(graph.nodes(data=True),
+                      key=lambda item: ((float(item[1].get("x", lon)) - lon) ** 2
+                                        + (float(item[1].get("y", lat)) - lat) ** 2))
+        node_id, node_data = nearest
+        if node_id in seen_nodes:
+            continue
+        seen_nodes.add(node_id)
+        rx, ry = float(node_data["x"]), float(node_data["y"])
+        line = LineString([(lon, lat), (rx, ry)])
+        features.append({"type": "Feature", "properties": {"use": "New network connection"},
+                         "geometry": mapping(line)})
     return {"type": "FeatureCollection", "features": features}
 
 
@@ -92,18 +151,20 @@ def project_map(graph, features: dict | None = None, boundary: dict | None = Non
         nodes = list(graph.nodes(data=True))
         center = [sum(data["y"] for _, data in nodes) / len(nodes),
                   sum(data["x"] for _, data in nodes) / len(nodes)]
-    elif geojson:
+    elif geojson and boundary is not None:
         bounds = shape(boundary["geometry"]).bounds
         center = [(bounds[1] + bounds[3]) / 2, (bounds[0] + bounds[2]) / 2]
     else:
         center = [37.871, -122.272]
 
-    fmap = folium.Map(location=center, zoom_start=15, control_scale=True,
+    fmap = folium.Map(location=center, zoom_start=16, control_scale=True,
                       tiles="OpenStreetMap", prefer_canvas=True)
     if graph is not None:
         edges = ox.graph_to_gdfs(graph, nodes=False, edges=True)
-        folium.GeoJson(edges[["geometry"]].to_json(), name="Mapped street network",
-                       style_function=lambda _: {"color": "#526d82", "weight": 2, "opacity": 0.75}).add_to(fmap)
+        folium.GeoJson(edges[["geometry"]].to_json(), name="Existing streets",
+                       style_function=lambda _: {"color": "#7f1d1d", "weight": 5, "opacity": 0.12}).add_to(fmap)
+        folium.GeoJson(edges[["geometry"]].to_json(), name="Mapped road centerlines",
+                       style_function=lambda _: {"color": "#64748b", "weight": 2.5, "opacity": 0.95}).add_to(fmap)
     if features:
         colors = {"building": "#75889b", "transit": "#0f766e", "community": "#bd6b3c", "green": "#458560"}
         groups = {}
@@ -117,25 +178,66 @@ def project_map(graph, features: dict | None = None, boundary: dict | None = Non
             folium.GeoJson({"type": "FeatureCollection", "features": features["trail_lines"]},
                            name="Mapped active-travel paths",
                            style_function=lambda _: {"color": "#168b9a", "weight": 3, "opacity": 0.85}).add_to(fmap)
-    if geojson:
+    if geojson and boundary is not None:
+        bounds = shape(boundary["geometry"]).bounds
+        fmap.fit_bounds([[bounds[1], bounds[0]], [bounds[3], bounds[2]]])
         if conceptual_layout:
-            zones = _conceptual_layout(boundary, conceptual_layout)
-            folium.GeoJson(
-                zones,
-                name="Conceptual land use",
+            buildings = _building_footprints(boundary, conceptual_layout)
+            building_layer = folium.GeoJson(
+                buildings,
+                name="Proposed buildings",
                 style_function=lambda feature: {
-                    "color": "#ffffff",
-                    "weight": 1,
+                    "color": "#334155",
+                    "weight": 0.8,
                     "fillColor": feature["properties"]["color"],
-                    "fillOpacity": 0.78,
+                    "fillOpacity": 0.92,
                 },
-                tooltip=folium.GeoJsonTooltip(fields=["use"], aliases=["Land use"]),
-            ).add_to(fmap)
-        folium.GeoJson(geojson, name="Proposed site boundary",
-                       style_function=lambda _: {"color": "#e67e22", "weight": 3, "fillColor": "#f59e0b", "fillOpacity": 0.12}).add_to(fmap)
+            )
+            if buildings["features"]:
+                building_layer.add_child(folium.GeoJsonTooltip(
+                    fields=["use"],
+                    aliases=["Building use"],
+                ))
+            building_layer.add_to(fmap)
+        folium.GeoJson(geojson, name="Development site",
+                       style_function=lambda _: {"color": "#ea580c", "weight": 3,
+                                                  "fillColor": "#f59e0b", "fillOpacity": 0.08}).add_to(fmap)
         if conceptual_grid:
-            folium.GeoJson(_conceptual_grid(boundary, conceptual_grid), name="Conceptual street grid",
-                           style_function=lambda _: {"color": "#2563eb", "weight": 3, "opacity": 0.9}).add_to(fmap)
+            roads = _conceptual_grid(boundary, conceptual_grid)
+            folium.GeoJson(roads, name="Proposed road casing",
+                           style_function=lambda _: {"color": "#e5e7eb", "weight": 8, "opacity": 1.0}).add_to(fmap)
+            folium.GeoJson(roads, name="Proposed streets",
+                           style_function=lambda _: {"color": "#475569", "weight": 4, "opacity": 1.0}).add_to(fmap)
+
+            geometry = shape(boundary["geometry"])
+            minx, miny, maxx, maxy = geometry.bounds
+            center_lat = (miny + maxy) / 2
+            spacing_m = 140 if "Compact" in conceptual_grid else 220 if "Green" in conceptual_grid else 180
+            lat_step = spacing_m / 111_320
+            lon_step = spacing_m / (111_320 * max(0.1, math.cos(math.radians(center_lat))))
+            lat = miny
+            while lat <= maxy:
+                lon = minx
+                while lon <= maxx:
+                    if geometry.covers(Point(lon, lat)):
+                        folium.CircleMarker([lat, lon], radius=3, color="#f8fafc",
+                                            fill=True, fill_color="#475569", fill_opacity=1,
+                                            tooltip="New street intersection").add_to(fmap)
+                    lon += lon_step
+                lat += lat_step
+
+            connections = _network_connections(boundary, graph)
+            folium.GeoJson(connections, name="Road connections to existing network",
+                           style_function=lambda _: {"color": "#0f766e", "weight": 7, "opacity": 1.0}).add_to(fmap)
+            folium.GeoJson(connections, name="Connection centerlines",
+                           style_function=lambda _: {"color": "#fef3c7", "weight": 2.5, "opacity": 1.0}).add_to(fmap)
+            for connection in connections["features"]:
+                endpoint = LineString(connection["geometry"]["coordinates"]).coords[-1]
+                folium.RegularPolygonMarker(
+                    location=[endpoint[1], endpoint[0]], number_of_sides=4, radius=7,
+                    rotation=45, color="#164e63", fill=True, fill_color="#22d3ee", fill_opacity=1,
+                    tooltip="New network interchange / connection",
+                ).add_to(fmap)
     if allow_draw:
         Draw(export=False, draw_options={"polyline": False, "polygon": True, "rectangle": True,
                                          "circle": False, "marker": False, "circlemarker": False},
