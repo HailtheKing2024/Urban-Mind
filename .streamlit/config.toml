@@ -1,28 +1,39 @@
 [theme]
 base = "light"
-primaryColor = "#0F766E"
-backgroundColor = "#EDF3F6"
-secondaryBackgroundColor = "#FFFFFF"
-textColor = "#17324A"
-borderColor = "#D4E0E7"
-linkColor = "#0F766E"
+primaryColor = "#A93F24"
+backgroundColor = "#F6F1E8"
+secondaryBackgroundColor = "#FFFDF8"
+textColor = "#202A32"
+borderColor = "#D8CDBD"
+linkColor = "#8F321D"
 font = "sans serif"
 headingFont = "sans serif"
 headingFontSizes = ["2.7rem", "2rem", "1.5rem", "1.2rem", "1.05rem", "0.95rem"]
 headingFontWeights = [700, 700, 650, 600, 600, 600]
-baseRadius = "medium"
+baseRadius = "large"
 showWidgetBorder = true
 showSidebarBorder = true
+redColor = "#B33A3A"
+orangeColor = "#C96A15"
+yellowColor = "#A56812"
+greenColor = "#2F6F46"
+blueColor = "#2F5D75"
+violetColor = "#6B4F8A"
+grayColor = "#626B73"
+chartCategoricalColors = ["#A93F24", "#2F6F46", "#C89532", "#2F5D75", "#6B4F8A", "#78917D", "#C8754E"]
+dataframeHeaderBackgroundColor = "#20352B"
+dataframeHeaderTextColor = "#FFF8ED"
+dataframeBorderColor = "#D8CDBD"
 
 [theme.sidebar]
-backgroundColor = "#102A43"
-secondaryBackgroundColor = "#173A53"
-textColor = "#F1F6F9"
-borderColor = "#31536A"
-linkColor = "#8ADFD0"
-primaryColor = "#0F766E"
-codeBackgroundColor = "#173A53"
-codeTextColor = "#E4F1F4"
+backgroundColor = "#183128"
+secondaryBackgroundColor = "#28483B"
+textColor = "#FFF8ED"
+borderColor = "#4B665A"
+linkColor = "#F3B07A"
+primaryColor = "#A93F24"
+codeBackgroundColor = "#28483B"
+codeTextColor = "#FFF8ED"
 
 [server]
 headless = true
