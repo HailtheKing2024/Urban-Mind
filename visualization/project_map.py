@@ -144,8 +144,10 @@ def _network_connections(boundary: dict, graph) -> dict:
 
 
 def project_map(graph, features: dict | None = None, boundary: dict | None = None,
-                *, allow_draw: bool = False, conceptual_grid: str | None = None,
-                conceptual_layout: dict | None = None):
+                *, allow_draw: bool = False, allow_site_boundary: bool = False,
+                conceptual_grid: str | None = None,
+                conceptual_layout: dict | None = None,
+                proposed_network: dict | None = None):
     geojson = boundary_geojson(boundary)
     if graph is not None and graph.number_of_nodes():
         nodes = list(graph.nodes(data=True))
@@ -162,9 +164,23 @@ def project_map(graph, features: dict | None = None, boundary: dict | None = Non
     if graph is not None:
         edges = ox.graph_to_gdfs(graph, nodes=False, edges=True)
         folium.GeoJson(edges[["geometry"]].to_json(), name="Existing streets",
-                       style_function=lambda _: {"color": "#7f1d1d", "weight": 5, "opacity": 0.12}).add_to(fmap)
-        folium.GeoJson(edges[["geometry"]].to_json(), name="Mapped road centerlines",
-                       style_function=lambda _: {"color": "#64748b", "weight": 2.5, "opacity": 0.95}).add_to(fmap)
+                       style_function=lambda _: {"color": "#546878", "weight": 3.5, "opacity": 0.9}).add_to(fmap)
+        node_features = {
+            "type": "FeatureCollection",
+            "features": [
+                {
+                    "type": "Feature",
+                    "properties": {},
+                    "geometry": {"type": "Point", "coordinates": [data["x"], data["y"]]},
+                }
+                for _, data in list(graph.nodes(data=True))[:500]
+            ],
+        }
+        folium.GeoJson(
+            node_features,
+            name="Existing intersections",
+            marker=folium.CircleMarker(radius=2.2, color="#f7f3ea", fill=True, fill_color="#20352b", fill_opacity=0.9),
+        ).add_to(fmap)
     if features:
         colors = {"building": "#75889b", "transit": "#0f766e", "community": "#bd6b3c", "green": "#458560"}
         groups = {}
@@ -178,6 +194,60 @@ def project_map(graph, features: dict | None = None, boundary: dict | None = Non
             folium.GeoJson({"type": "FeatureCollection", "features": features["trail_lines"]},
                            name="Mapped active-travel paths",
                            style_function=lambda _: {"color": "#168b9a", "weight": 3, "opacity": 0.85}).add_to(fmap)
+        if features.get("building_footprints"):
+            folium.GeoJson(
+                {"type": "FeatureCollection", "features": features["building_footprints"]},
+                name="Existing buildings",
+                style_function=lambda feature: {
+                    "color": "#574f48",
+                    "weight": 0.7,
+                    "fillColor": "#8d8176",
+                    "fillOpacity": 0.72,
+                },
+                tooltip=folium.GeoJsonTooltip(
+                    fields=["building", "name"],
+                    aliases=["Building", "Name"],
+                    labels=True,
+                ),
+            ).add_to(fmap)
+        if features.get("green_areas"):
+            folium.GeoJson(
+                {"type": "FeatureCollection", "features": features["green_areas"]},
+                name="Mapped green areas",
+                style_function=lambda _: {
+                    "color": "#2f6f46",
+                    "weight": 1,
+                    "fillColor": "#7eb88c",
+                    "fillOpacity": 0.38,
+                },
+            ).add_to(fmap)
+    if proposed_network and proposed_network.get("features"):
+        folium.GeoJson(
+            proposed_network,
+            name="Proposed road additions",
+            style_function=lambda _: {"color": "#fff8ed", "weight": 9, "opacity": 0.95},
+        ).add_to(fmap)
+        folium.GeoJson(
+            proposed_network,
+            name="Proposed road centerlines",
+            style_function=lambda _: {"color": "#a93f24", "weight": 4, "opacity": 1.0},
+        ).add_to(fmap)
+        for feature in proposed_network["features"]:
+            geometry = feature.get("geometry") or {}
+            coordinates = geometry.get("coordinates")
+            if geometry.get("type") == "LineString" and coordinates:
+                for longitude, latitude in (coordinates[0], coordinates[-1]):
+                    folium.RegularPolygonMarker(
+                        location=[latitude, longitude],
+                        number_of_sides=4,
+                        radius=7,
+                        rotation=45,
+                        color="#fff8ed",
+                        fill=True,
+                        fill_color="#a93f24",
+                        fill_opacity=1,
+                        tooltip="Proposed intersection / interchange",
+                    ).add_to(fmap)
     if geojson and boundary is not None:
         bounds = shape(boundary["geometry"]).bounds
         fmap.fit_bounds([[bounds[1], bounds[0]], [bounds[3], bounds[2]]])
@@ -185,7 +255,7 @@ def project_map(graph, features: dict | None = None, boundary: dict | None = Non
             buildings = _building_footprints(boundary, conceptual_layout)
             building_layer = folium.GeoJson(
                 buildings,
-                name="Proposed buildings",
+                name="Proposed development - planning layer",
                 style_function=lambda feature: {
                     "color": "#334155",
                     "weight": 0.8,
@@ -204,9 +274,9 @@ def project_map(graph, features: dict | None = None, boundary: dict | None = Non
                                                   "fillColor": "#f59e0b", "fillOpacity": 0.08}).add_to(fmap)
         if conceptual_grid:
             roads = _conceptual_grid(boundary, conceptual_grid)
-            folium.GeoJson(roads, name="Proposed road casing",
+            folium.GeoJson(roads, name="Proposed street casing",
                            style_function=lambda _: {"color": "#e5e7eb", "weight": 8, "opacity": 1.0}).add_to(fmap)
-            folium.GeoJson(roads, name="Proposed streets",
+            folium.GeoJson(roads, name="Proposed street centerlines",
                            style_function=lambda _: {"color": "#475569", "weight": 4, "opacity": 1.0}).add_to(fmap)
 
             geometry = shape(boundary["geometry"])
@@ -236,10 +306,11 @@ def project_map(graph, features: dict | None = None, boundary: dict | None = Non
                 folium.RegularPolygonMarker(
                     location=[endpoint[1], endpoint[0]], number_of_sides=4, radius=7,
                     rotation=45, color="#164e63", fill=True, fill_color="#22d3ee", fill_opacity=1,
-                    tooltip="New network interchange / connection",
+                    tooltip="Proposed interchange / connection",
                 ).add_to(fmap)
     if allow_draw:
-        Draw(export=False, draw_options={"polyline": False, "polygon": True, "rectangle": True,
+        Draw(export=False, draw_options={"polyline": True, "polygon": allow_site_boundary,
+                                         "rectangle": allow_site_boundary,
                                          "circle": False, "marker": False, "circlemarker": False},
              edit_options={"edit": True, "remove": True}).add_to(fmap)
     folium.LayerControl(collapsed=True).add_to(fmap)

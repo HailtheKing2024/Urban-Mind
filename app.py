@@ -79,7 +79,7 @@ def _auth_configuration() -> tuple[Mapping, dict[str, Mapping]]:
             return {}, {}
 
     providers = {}
-    for provider_name in ("google", "email"):
+    for provider_name in ("google", "email", "emailsignup"):
         provider = auth.get(provider_name)
         if isinstance(provider, Mapping) and all(
             provider.get(key)
@@ -107,7 +107,10 @@ def _require_authenticated_user() -> None:
         st.caption("The app requires verified sign-in so projects are isolated by account.")
         st.stop()
     if not st.user.is_logged_in:
-        _landing_page(authenticated=False, providers=providers)
+        if st.session_state.get("urbanmind_auth_page", False):
+            _account_page(providers)
+        else:
+            _landing_page(authenticated=False)
         st.stop()
     expires_at = st.user.get("exp")
     if isinstance(expires_at, (int, float)) and expires_at <= time.time():
@@ -187,6 +190,40 @@ def _load_city_assets(project, include_buildings=False):
 
 def _format_project_type(project):
     return "New community" if project.get("project_type") == "New community" else "City improvement"
+
+
+def _account_page(providers: dict[str, Mapping]) -> None:
+    st.badge("Account access", icon=":material/account_circle:", color="orange")
+    st.title("Welcome to UrbanMind", icon=":material/lock:")
+    st.write(
+        "Sign in to open your saved studies, or create an account to start a private planning workspace."
+    )
+    with st.container(border=True):
+        auth_mode = st.segmented_control(
+            "Account access",
+            ["Sign in", "Create account"],
+            key="urbanmind_auth_mode",
+        )
+        is_signup = auth_mode == "Create account"
+        google_label = "Create account with Google" if is_signup else "Continue with Google"
+        email_provider = "emailsignup" if is_signup and "emailsignup" in providers else "email"
+        email_label = "Create account with email" if is_signup else "Continue with email"
+        if "google" in providers and st.button(
+            google_label,
+            icon=":material/login:",
+            type="primary",
+            width="stretch",
+        ):
+            st.login("google")
+        if email_provider in providers and st.button(
+            email_label,
+            icon=":material/mail:",
+            width="stretch",
+        ):
+            st.login(email_provider)
+    if st.button("Back to home", icon=":material/arrow_back:", width="content"):
+        st.session_state["urbanmind_auth_page"] = False
+        st.rerun()
 
 
 def _landing_page(*, authenticated: bool, providers: dict[str, Mapping] | None = None):
@@ -354,21 +391,14 @@ def _landing_page(*, authenticated: bool, providers: dict[str, Mapping] | None =
             ):
                 st.session_state["urbanmind_landing_complete"] = True
                 st.rerun()
-        else:
-            providers = providers or {}
-            if "google" in providers and st.button(
-                "Continue with Google",
-                icon=":material/login:",
-                type="primary",
-                width="stretch",
-            ):
-                st.login("google")
-            if "email" in providers and st.button(
-                "Continue with email",
-                icon=":material/mail:",
-                width="stretch",
-            ):
-                st.login("email")
+        elif st.button(
+            "Sign in / create account",
+            icon=":material/account_circle:",
+            type="primary",
+            width="stretch",
+        ):
+            st.session_state["urbanmind_auth_page"] = True
+            st.rerun()
 
     st.space("large")
     st.subheader("A connected planning workflow", icon=":material/route:")
@@ -629,25 +659,57 @@ def _city_explorer(project):
         st.caption("Draw a polygon or rectangle anywhere in the mapped context. The site can include undeveloped land. Save the boundary to use its measured area in the community plan.")
     features = (project.get("analysis") or {}).get("features")
     with st.container(border=True):
-        map_result = st_folium(project_map(graph, features, project.get("site_boundary"), allow_draw=is_community),
+        map_result = st_folium(project_map(
+            graph,
+            features,
+            project.get("site_boundary"),
+            allow_draw=True,
+            allow_site_boundary=is_community,
+            proposed_network=project.get("proposed_network"),
+        ),
                                height=600, width=1200, returned_objects=["all_drawings"],
                                key=f"city_map_{project['id']}")
-    if is_community:
-        drawings = (map_result or {}).get("all_drawings") or []
-        if drawings:
-            st.caption(f"{len(drawings)} drawn shape(s) on the map.")
-            if st.button("Save drawn site boundary", type="primary", key=f"save_boundary_{project['id']}"):
-                try:
-                    boundary = validate_boundary(drawings[-1])
-                    project = _update_project(project, site_boundary=boundary, designs=[], optimization={})
+    drawings = (map_result or {}).get("all_drawings") or []
+    if drawings:
+        st.caption(f"{len(drawings)} drawn feature(s) on the map.")
+        if st.button("Save map additions", type="primary", key=f"save_boundary_{project['id']}"):
+            try:
+                updates = {}
+                polygon_drawings = [
+                    item for item in drawings
+                    if item.get("geometry", {}).get("type") in {"Polygon", "MultiPolygon"}
+                ]
+                line_drawings = [
+                    item for item in drawings
+                    if item.get("geometry", {}).get("type") in {"LineString", "MultiLineString"}
+                ]
+                if polygon_drawings:
+                    boundary = validate_boundary(polygon_drawings[-1])
+                    updates.update(site_boundary=boundary, designs=[], optimization={})
+                if line_drawings:
+                    updates["proposed_network"] = {
+                        "type": "FeatureCollection",
+                        "features": line_drawings,
+                    }
+                if not updates:
+                    raise ValueError("Draw a site boundary or proposed road before saving.")
+                project = _update_project(project, **updates)
+                if polygon_drawings:
                     st.success(f"Site boundary saved · {boundary['area_ha']:.1f} hectares.")
-                    st.rerun()
-                except (ValueError, KeyError, TypeError) as exc:
-                    st.error(str(exc))
+                if line_drawings:
+                    st.success(f"Saved {len(line_drawings)} proposed road addition(s).")
+                st.rerun()
+            except (ValueError, KeyError, TypeError) as exc:
+                st.error(str(exc))
+    if is_community:
         if project.get("site_boundary"):
             st.success(f"Saved proposed site · {project['site_boundary']['area_ha']:.1f} hectares.")
         else:
             st.warning("Draw and save a proposed site boundary before generating community alternatives.")
+    else:
+        if project.get("proposed_network"):
+            st.caption(f"{len(project['proposed_network'].get('features', []))} proposed road addition(s) saved.")
+        st.caption("Draw proposed roads or interchanges directly on the real street map, then save them.")
     st.caption("Street data © OpenStreetMap contributors. OpenStreetMap tags and features may be incomplete or out of date.")
 
 
@@ -661,7 +723,7 @@ def _analysis_page(project):
         run_streets = st.button(btn_label, type="primary", width="stretch")
     with col_b:
         load_assets = st.button("Load mapped city assets · slower", width="stretch")
-    include_buildings = st.checkbox("Include all building footprints (largest query)", value=False,
+    include_buildings = st.checkbox("Include all building footprints (largest query)", value=True,
                                     key=f"include_buildings_{project['id']}")
     if run_streets:
         try:
@@ -796,7 +858,8 @@ def _design_studio(project):
         graph = _get_graph(project)
         features = (project.get("analysis") or {}).get("features")
         st_folium(project_map(graph, features, project.get("site_boundary"),
-                              conceptual_grid=chosen["name"], conceptual_layout=chosen),
+                              conceptual_grid=chosen["name"], conceptual_layout=chosen,
+                              proposed_network=project.get("proposed_network")),
                   height=460, width=1200, returned_objects=[],
                   key=f"community_layout_{project['id']}_{chosen['id']}")
         st.caption("Conceptual street grid generated within the saved boundary. It is a planning visualization, not a surveyed or engineered road layout.")
@@ -1023,7 +1086,8 @@ def _ai_page(project, model):
                 graph = _get_graph(project)
                 features = (project.get("analysis") or {}).get("features")
                 st_folium(project_map(graph, features, project.get("site_boundary"),
-                                      conceptual_grid=design["name"], conceptual_layout=design),
+                                      conceptual_grid=design["name"], conceptual_layout=design,
+                                      proposed_network=project.get("proposed_network")),
                           height=380, width=1200, returned_objects=[],
                           key=f"ai_layout_{project['id']}_{design['id']}")
                 st.caption("Blue: townhomes · purple: apartments · green: detached homes and parks · gold: commercial · red: civic/school. Conceptual only, not surveyed parcels or an engineered street plan.")
@@ -1135,7 +1199,7 @@ def _project_settings(project):
                 budget_changed = float(budget) != float(project.get("budget_usd", 0))
                 reset_fields = {}
                 if context_changed:
-                    reset_fields.update(analysis=None, designs=[], optimization={})
+                    reset_fields.update(analysis=None, designs=[], optimization={}, proposed_network=None)
                 elif budget_changed:
                     reset_fields["optimization"] = {}
                 if location_changed:

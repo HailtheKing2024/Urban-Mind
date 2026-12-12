@@ -36,6 +36,8 @@ UrbanMind defaults to Berkeley as an example location. Enter either a place name
 
 The street graph uses OpenStreetMap through OSMnx and defaults to the North America service at [ovp.dresel.systems](https://ovp.dresel.systems/en/). Set `URBANMIND_OVERPASS_URL` to a compatible endpoint if you choose another one. First-time imports need internet access to OpenStreetMap place search and the configured Overpass instance. Public endpoints may be slow or unavailable. The supporting-feature query is intentionally separate from the road map; building footprints can be enabled but increase its response size substantially. The app shows progress and reports provider errors.
 
+The project map combines the real OSM basemap, imported road centerlines and intersections, mapped building footprints, green areas, and facilities. In City Explorer, users can draw proposed roads or interchanges directly over the existing network and save them as a separate planning layer.
+
 Keep map areas compact, avoid repeatedly requesting the same data, and follow the [Nominatim usage policy](https://operations.osmfoundation.org/policies/nominatim/), [Overpass etiquette](https://wiki.openstreetmap.org/wiki/Overpass_API#Public_Overpass_API_instances), and [OpenStreetMap tile policy](https://operations.osmfoundation.org/policies/tiles/). Map attribution is shown in the app and must be retained.
 
 ## Estimates and limitations
@@ -82,6 +84,12 @@ UrbanMind supports Google and passwordless email sign-in through OIDC and verifi
    client_id = "your-auth0-client-id"
    client_secret = "your-auth0-client-secret"
    server_metadata_url = "https://your-tenant.auth0.com/.well-known/openid-configuration"
+
+   [auth.emailsignup]
+   client_id = "your-auth0-client-id"
+   client_secret = "your-auth0-client-secret"
+   server_metadata_url = "https://your-tenant.auth0.com/.well-known/openid-configuration"
+   client_kwargs = { "screen_hint" = "signup" }
 
    CONVEX_URL = "https://your-deployment.convex.cloud"
    GOOGLE_CLIENT_ID = "your-google-client-id"

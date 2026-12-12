@@ -51,6 +51,12 @@ class AppWorkflowTests(unittest.TestCase):
                         "client_secret": "test-auth0-client-secret",
                         "server_metadata_url": "https://example.auth0.com/.well-known/openid-configuration",
                     },
+                    "emailsignup": {
+                        "client_id": "test-auth0-client-id",
+                        "client_secret": "test-auth0-client-secret",
+                        "server_metadata_url": "https://example.auth0.com/.well-known/openid-configuration",
+                        "client_kwargs": {"screen_hint": "signup"},
+                    },
                 },
                 "NVIDIA_API_KEY": "test-nvidia-key",
             },
@@ -84,8 +90,13 @@ class AppWorkflowTests(unittest.TestCase):
             logged_in=False,
         ).run()
         self.assertFalse(app.exception)
+        self.assertTrue(any(button.label == "Sign in / create account" for button in app.button))
+        next(button for button in app.button if button.label == "Sign in / create account").click().run()
         self.assertTrue(any(button.label == "Continue with Google" for button in app.button))
         self.assertTrue(any(button.label == "Continue with email" for button in app.button))
+        app.segmented_control[0].set_value("Create account").run()
+        self.assertTrue(any(button.label == "Create account with Google" for button in app.button))
+        self.assertTrue(any(button.label == "Create account with email" for button in app.button))
         self.assertFalse(any("Could not load projects" in item.value for item in app.error))
 
     def test_workspace_starts_without_network_or_provider_credentials(self):

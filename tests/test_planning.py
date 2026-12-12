@@ -24,6 +24,7 @@ from projects.manager import create_project, load_project, update_project
 from reports.generator import report_json, report_markdown
 from simulation.comparison import compare_designs
 from simulation.simulator import simulate_design
+from visualization.project_map import project_map
 
 
 class FakeConvexClient:
@@ -90,8 +91,9 @@ class PlanningSystemTests(unittest.TestCase):
             {"highway": "bus_stop", "name": "Stop", "geometry": Point(-122, 37)},
             {"amenity": "school", "name": "School", "geometry": Point(-121.999, 37)},
             {"leisure": "park", "name": "Park", "geometry": Polygon([(-122, 37), (-121.999, 37), (-121.999, 37.001), (-122, 37.001)])},
+            {"building": "apartments", "name": "Existing apartments", "geometry": Polygon([(-121.9988, 37.0002), (-121.9986, 37.0002), (-121.9986, 37.0004), (-121.9988, 37.0004)])},
         ], crs="EPSG:4326")
-        summary = summarize_feature_frame(frame)
+        summary = summarize_feature_frame(frame, include_buildings=True)
         self.assertEqual(summary["counts"]["transit"], 1)
         self.assertEqual(summary["counts"]["schools"], 1)
         self.assertEqual(summary["counts"]["trails"], 1)
@@ -99,7 +101,26 @@ class PlanningSystemTests(unittest.TestCase):
         self.assertEqual(len(summary["trail_lines"]), 2)
         self.assertGreater(summary["cycleway_length_m"], 0)
         self.assertGreater(summary["green_area_m2"], 0)
+        self.assertEqual(summary["counts"]["buildings"], 1)
+        self.assertEqual(len(summary["building_footprints"]), 1)
+        self.assertEqual(len(summary["green_areas"]), 1)
         json.dumps(summary, allow_nan=False)
+
+    def test_project_map_renders_real_and_proposed_layers(self):
+        proposed_network = {
+            "type": "FeatureCollection",
+            "features": [{
+                "type": "Feature",
+                "properties": {},
+                "geometry": {
+                    "type": "LineString",
+                    "coordinates": [[-122.0, 37.0], [-121.999, 37.001]],
+                },
+            }],
+        }
+        rendered = project_map(None, proposed_network=proposed_network).get_root().render()
+        self.assertIn("Proposed road additions", rendered)
+        self.assertIn("Proposed road centerlines", rendered)
 
     def test_cost_scenarios_and_editable_assumptions(self):
         cost = estimate_design_cost({"road_km": 1, "sidewalk_km": 1}, default_unit_overrides(), 1.0)

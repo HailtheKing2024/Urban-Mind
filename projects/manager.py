@@ -52,6 +52,7 @@ def create_project(
         "problems": list(problems or []),
         "community": community or {},
         "site_boundary": None,
+        "proposed_network": None,
         "analysis": None,
         "designs": [],
         "unit_cost_overrides": {},
@@ -67,7 +68,7 @@ def update_project(project: dict, **fields) -> dict:
     allowed = {
         "name", "description", "location", "project_type", "objectives", "budget_usd",
         "area_width_m", "problems", "community", "site_boundary", "analysis", "designs",
-        "unit_cost_overrides", "location_cost_factor", "optimization",
+        "unit_cost_overrides", "location_cost_factor", "optimization", "proposed_network",
     }
     changes = {key: value for key, value in fields.items() if key in allowed}
     if "name" in changes:

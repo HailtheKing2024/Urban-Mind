@@ -7,12 +7,13 @@ from shapely.geometry import mapping
 from data.geographic_data import resolve_location
 
 _GEOD = Geod(ellps="WGS84")
-_TAGS = {
+_LANDUSES = ["grass", "forest", "meadow", "recreation_ground"]
+_TAGS: dict[str, bool | str | list[str]] = {
     "public_transport": True,
     "highway": ["bus_stop", "footway", "path", "cycleway", "pedestrian", "steps", "bridleway", "track"],
     "railway": ["station", "tram_stop", "halt"],
     "leisure": ["park", "garden", "nature_reserve", "playground"],
-    "landuse": ["grass", "forest", "meadow", "recreation_ground"],
+    "landuse": _LANDUSES,
     "amenity": ["school", "kindergarten", "college", "university", "hospital", "clinic", "library", "community_centre", "bus_station", "place_of_worship"],
 }
 
@@ -31,17 +32,27 @@ def summarize_feature_frame(frame, include_buildings: bool = False) -> dict:
     footway_length_m = 0.0
     items = []
     trail_lines = []
+    building_footprints = []
+    green_areas = []
     for _, row in frame.iterrows():
         amenity = _string(row.get("amenity"))
         building = _string(row.get("building"))
         highway = _string(row.get("highway"))
         transit = _string(row.get("public_transport")) or _string(row.get("railway")) or (highway if highway == "bus_stop" else "")
         landuse = _string(row.get("landuse"))
-        green = _string(row.get("leisure")) or (landuse if landuse in _TAGS["landuse"] else "")
+        green = _string(row.get("leisure")) or (landuse if landuse in _LANDUSES else "")
         category = ""
         if building and building != "no":
             counts["buildings"] += 1
             category = "building"
+            if include_buildings and row.geometry.geom_type in {"Polygon", "MultiPolygon"}:
+                simplified = row.geometry.simplify(0.00003, preserve_topology=True)
+                if len(building_footprints) < 500:
+                    building_footprints.append({
+                        "type": "Feature",
+                        "properties": {"building": building, "name": _string(row.get("name"))},
+                        "geometry": mapping(simplified),
+                    })
         if transit:
             counts["transit"] += 1
             category = "transit"
@@ -86,6 +97,12 @@ def summarize_feature_frame(frame, include_buildings: bool = False) -> dict:
             if geometry.geom_type in {"Polygon", "MultiPolygon"}:
                 area, _ = _GEOD.geometry_area_perimeter(geometry)
                 green_area_m2 += abs(area)
+                if len(green_areas) < 250:
+                    green_areas.append({
+                        "type": "Feature",
+                        "properties": {"green": green, "name": _string(row.get("name"))},
+                        "geometry": mapping(geometry.simplify(0.00003, preserve_topology=True)),
+                    })
         if category and len(items) < 250 and not (category == "trails" and row.geometry.geom_type in {"LineString", "MultiLineString"}):
             point = row.geometry.representative_point()
             items.append({"category": category, "type": amenity or green or transit or building, "name": _string(row.get("name")), "lat": float(point.y), "lon": float(point.x)})
@@ -93,6 +110,8 @@ def summarize_feature_frame(frame, include_buildings: bool = False) -> dict:
             "feature_count": len(frame), "trail_length_m": trail_length_m,
             "cycleway_length_m": cycleway_length_m, "footway_length_m": footway_length_m,
             "trail_lines": trail_lines,
+            "building_footprints": building_footprints,
+            "green_areas": green_areas,
             "building_footprints_included": bool(include_buildings)}
 
 
@@ -100,7 +119,7 @@ def summarize_feature_frame(frame, include_buildings: bool = False) -> dict:
 def load_supporting_features(place: str, area_width_m: int, include_buildings: bool = False) -> dict:
     """Fetch one compact, tagged feature query and return JSON-safe summaries."""
     center = resolve_location(place)
-    tags = {**_TAGS}
+    tags: dict[str, bool | str | list[str]] = {**_TAGS}
     if include_buildings:
         tags["building"] = True
     frame = ox.features_from_point(center, tags=tags, dist=area_width_m / 2**0.5)
