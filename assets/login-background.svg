@@ -1,0 +1,63 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="1920" height="1080" viewBox="0 0 1920 1080" fill="none">
+  <defs>
+    <linearGradient id="base" x1="120" y1="40" x2="1780" y2="1100" gradientUnits="userSpaceOnUse">
+      <stop stop-color="#111b17"/>
+      <stop offset="0.52" stop-color="#1b211b"/>
+      <stop offset="1" stop-color="#2b241b"/>
+    </linearGradient>
+    <radialGradient id="warmGlow" cx="0" cy="0" r="1" gradientUnits="userSpaceOnUse" gradientTransform="translate(1580 170) rotate(128) scale(880 1050)">
+      <stop stop-color="#b99a64" stop-opacity="0.18"/>
+      <stop offset="0.55" stop-color="#77623f" stop-opacity="0.06"/>
+      <stop offset="1" stop-color="#2b241b" stop-opacity="0"/>
+    </radialGradient>
+    <radialGradient id="greenGlow" cx="0" cy="0" r="1" gradientUnits="userSpaceOnUse" gradientTransform="translate(250 940) rotate(-35) scale(850 720)">
+      <stop stop-color="#41634d" stop-opacity="0.2"/>
+      <stop offset="1" stop-color="#183128" stop-opacity="0"/>
+    </radialGradient>
+    <radialGradient id="vignette" cx="0" cy="0" r="1" gradientUnits="userSpaceOnUse" gradientTransform="translate(960 540) scale(1120 760)">
+      <stop offset="0.42" stop-color="#0d120f" stop-opacity="0"/>
+      <stop offset="1" stop-color="#080d0b" stop-opacity="0.58"/>
+    </radialGradient>
+    <pattern id="streetGrid" width="320" height="320" patternUnits="userSpaceOnUse" patternTransform="rotate(-12 960 540)">
+      <path d="M0 0H320V320H0Z" stroke="#f4ecdd" stroke-opacity="0.045"/>
+      <path d="M80 0V320M160 0V320M240 0V320M0 80H320M0 160H320M0 240H320" stroke="#f4ecdd" stroke-opacity="0.025"/>
+      <rect x="18" y="18" width="44" height="44" rx="4" fill="#f4ecdd" fill-opacity="0.022"/>
+      <rect x="98" y="98" width="44" height="44" rx="4" fill="#f4ecdd" fill-opacity="0.022"/>
+      <rect x="178" y="178" width="44" height="44" rx="4" fill="#f4ecdd" fill-opacity="0.022"/>
+      <rect x="258" y="258" width="44" height="44" rx="4" fill="#f4ecdd" fill-opacity="0.022"/>
+    </pattern>
+  </defs>
+
+  <rect width="1920" height="1080" fill="url(#base)"/>
+  <rect width="1920" height="1080" fill="url(#warmGlow)"/>
+  <rect width="1920" height="1080" fill="url(#greenGlow)"/>
+  <rect x="-220" y="-220" width="2360" height="1520" fill="url(#streetGrid)"/>
+
+  <g stroke-linecap="round" stroke-linejoin="round">
+    <path d="M-140 982L242 746L418 806L692 604L824 650L1124 426L1302 488L1598 266L2050 18" stroke="#d2b784" stroke-opacity="0.11" stroke-width="2"/>
+    <path d="M-100 1030L282 794L458 854L732 652L864 698L1164 474L1342 536L1638 314L2090 66" stroke="#d2b784" stroke-opacity="0.035" stroke-width="14"/>
+    <path d="M114 -120L352 126L306 294L566 498L526 680L818 916L780 1190" stroke="#aac0a9" stroke-opacity="0.07" stroke-width="2"/>
+    <path d="M1830 -100L1604 128L1660 300L1402 502L1450 680L1160 916L1202 1180" stroke="#aac0a9" stroke-opacity="0.055" stroke-width="2"/>
+  </g>
+
+  <g fill="#f4ecdd">
+    <rect x="1474" y="96" width="72" height="72" rx="10" fill-opacity="0.045"/>
+    <rect x="1564" y="96" width="72" height="72" rx="10" fill-opacity="0.07"/>
+    <rect x="1654" y="96" width="72" height="72" rx="10" fill-opacity="0.035"/>
+    <rect x="1474" y="186" width="72" height="72" rx="10" fill-opacity="0.025"/>
+    <rect x="1564" y="186" width="72" height="72" rx="10" fill-opacity="0.045"/>
+    <rect x="1654" y="186" width="72" height="72" rx="10" fill-opacity="0.06"/>
+    <rect x="1474" y="276" width="72" height="72" rx="10" fill-opacity="0.05"/>
+    <rect x="1564" y="276" width="72" height="72" rx="10" fill-opacity="0.025"/>
+    <rect x="1654" y="276" width="72" height="72" rx="10" fill-opacity="0.04"/>
+  </g>
+
+  <g stroke="#f4ecdd" stroke-opacity="0.05">
+    <rect x="80" y="710" width="230" height="160" rx="12"/>
+    <rect x="332" y="710" width="116" height="160" rx="12"/>
+    <rect x="80" y="892" width="368" height="110" rx="12"/>
+    <path d="M138 710V870M196 710V870M254 710V870M80 764H310M80 818H310"/>
+  </g>
+
+  <rect width="1920" height="1080" fill="url(#vignette)"/>
+</svg>
