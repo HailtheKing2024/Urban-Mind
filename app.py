@@ -99,12 +99,10 @@ def _auth_configuration() -> tuple[Mapping, dict[str, Mapping]]:
 def _require_authenticated_user() -> None:
     _, providers = _auth_configuration()
     if not providers:
-        st.title("Account setup required", icon=":material/account_circle:")
-        st.error(
-            "Configure Google or email OIDC in Streamlit secrets before using UrbanMind.",
-            icon=":material/error:",
-        )
-        st.caption("The app requires verified sign-in so projects are isolated by account.")
+        if st.session_state.get("urbanmind_auth_page", False):
+            _account_page({})
+        else:
+            _landing_page(authenticated=False)
         st.stop()
     if not st.user.is_logged_in:
         if st.session_state.get("urbanmind_auth_page", False):
@@ -198,29 +196,36 @@ def _account_page(providers: dict[str, Mapping]) -> None:
     st.write(
         "Sign in to open your saved studies, or create an account to start a private planning workspace."
     )
-    with st.container(border=True):
-        auth_mode = st.segmented_control(
-            "Account access",
-            ["Sign in", "Create account"],
-            key="urbanmind_auth_mode",
+    if not providers:
+        st.error(
+            "Account sign-in is not configured for this deployment yet.",
+            icon=":material/error:",
         )
-        is_signup = auth_mode == "Create account"
-        google_label = "Create account with Google" if is_signup else "Continue with Google"
-        email_provider = "emailsignup" if is_signup and "emailsignup" in providers else "email"
-        email_label = "Create account with email" if is_signup else "Continue with email"
-        if "google" in providers and st.button(
-            google_label,
-            icon=":material/login:",
-            type="primary",
-            width="stretch",
-        ):
-            st.login("google")
-        if email_provider in providers and st.button(
-            email_label,
-            icon=":material/mail:",
-            width="stretch",
-        ):
-            st.login(email_provider)
+        st.caption("Project access remains private until Google or email OIDC is configured.")
+    else:
+        with st.container(border=True):
+            auth_mode = st.segmented_control(
+                "Account access",
+                ["Sign in", "Create account"],
+                key="urbanmind_auth_mode",
+            )
+            is_signup = auth_mode == "Create account"
+            google_label = "Create account with Google" if is_signup else "Continue with Google"
+            email_provider = "emailsignup" if is_signup and "emailsignup" in providers else "email"
+            email_label = "Create account with email" if is_signup else "Continue with email"
+            if "google" in providers and st.button(
+                google_label,
+                icon=":material/login:",
+                type="primary",
+                width="stretch",
+            ):
+                st.login("google")
+            if email_provider in providers and st.button(
+                email_label,
+                icon=":material/mail:",
+                width="stretch",
+            ):
+                st.login(email_provider)
     if st.button("Back to home", icon=":material/arrow_back:", width="content"):
         st.session_state["urbanmind_auth_page"] = False
         st.rerun()

@@ -97,6 +97,22 @@ class AppWorkflowTests(unittest.TestCase):
         app.segmented_control[0].set_value("Create account").run()
         self.assertTrue(any(button.label == "Create account with Google" for button in app.button))
         self.assertTrue(any(button.label == "Create account with email" for button in app.button))
+
+    def test_public_landing_renders_without_auth_configuration(self):
+        with patch(
+            "streamlit.runtime.secrets.Secrets._parse",
+            return_value={"NVIDIA_API_KEY": "test-nvidia-key"},
+        ):
+            app = self._app(
+                str(Path(__file__).resolve().parents[1] / "app.py"),
+                logged_in=False,
+            ).run()
+            self.assertFalse(app.exception)
+            self.assertTrue(any("Turn local context" in item.value for item in app.html))
+            next(button for button in app.button if button.label == "Sign in / create account").click().run()
+            self.assertTrue(
+                any("Account sign-in is not configured" in item.value for item in app.error)
+            )
         self.assertFalse(any("Could not load projects" in item.value for item in app.error))
 
     def test_workspace_starts_without_network_or_provider_credentials(self):
