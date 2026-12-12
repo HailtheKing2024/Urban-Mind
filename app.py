@@ -33,12 +33,16 @@ from simulation.simulator import simulate_design
 from visualization.maps import network_map
 from visualization.project_map import project_map
 
-st.set_page_config(page_title="UrbanMind · Planning workspace", page_icon="🗺️", layout="wide")
+st.set_page_config(
+    page_title="UrbanMind · Planning workspace",
+    page_icon=":material/location_city:",
+    layout="wide",
+)
 
 MODEL_OPTIONS = {
-    "Nemotron 3.5 Lightning · recommended": DEFAULT_MODEL,
     "Nemotron 3.5 Bolt E4B": "nvidia/nemotron-3.5-bolt-e4b",
     "Nemotron 3 Nano 30B": "nvidia/nemotron-3-nano-30b-a3b",
+    "Minimax M3.1 Flash": "minimaxai/minimax-m3.1-flash",
 }
 OBJECTIVE_LABELS = {
     "traffic": "Traffic and connectivity", "walking": "Walking access", "cycling": "Cycling access",
@@ -117,12 +121,18 @@ def _format_project_type(project):
 
 
 def _workspace_home():
-    st.badge("Local planning workspace", icon=":material/location_city:", color="blue")
-    st.title("UrbanMind workspace")
-    st.write("Build a place-based study from mapped city context, compare infrastructure options, and export a transparent planning report.")
+    st.badge("Neighborhood planning workspace", icon=":material/location_city:", color="blue")
+    st.title("UrbanMind", icon=":material/map:")
+    st.write(
+        "Turn mapped city context into a clear planning study. Explore the street network, "
+        "compare practical alternatives, and document the trade-offs behind your recommendations."
+    )
+    st.caption("Cloud-saved projects · OpenStreetMap context · Transparent planning estimates")
+    st.space("medium")
     left, right = st.columns([1.15, 1], gap="large")
     with left:
-        st.subheader("Your projects")
+        st.subheader("Your projects", icon=":material/folder:")
+        st.caption("Open a saved study or continue where you left off.")
         try:
             projects = list_projects()
         except StorageError as exc:
@@ -134,17 +144,24 @@ def _workspace_home():
             with st.container(border=True):
                 c1, c2 = st.columns([3, 1], vertical_alignment="center")
                 with c1:
-                    st.markdown(f"### {item['name']}")
+                    st.markdown(f"**{item['name']}**")
                     st.caption(f"{_format_project_type(item)} · {item['location']}")
                     if item.get("description"):
                         st.write(item["description"])
                 with c2:
-                    if st.button("Open project", key=f"open_{item['id']}", type="primary", width="stretch"):
+                    if st.button(
+                        "Open",
+                        icon=":material/arrow_forward:",
+                        key=f"open_{item['id']}",
+                        type="primary",
+                        width="stretch",
+                    ):
                         st.session_state["urbanmind_project_id"] = item["id"]
                         st.session_state["urbanmind_page"] = NAV_ITEMS[0]
                         st.rerun()
     with right:
-        st.subheader("Create a project")
+        st.subheader("Start a project", icon=":material/add_circle:")
+        st.caption("Define the place, scope, and planning priorities.")
         project_type = st.segmented_control(
             "Project type",
             PROJECT_TYPE_OPTIONS,
@@ -168,7 +185,7 @@ def _workspace_home():
             if project_type == "New community":
                 st.markdown("**Community brief**")
                 population = st.number_input("Target population", min_value=100, max_value=1_000_000, value=15000, step=500)
-                density = st.select_slider("Residential density (homes per hectare)", options=[10, 15, 25, 35, 50, 70], value=35)
+                density = st.number_input("Residential density (homes per hectare)", min_value=1.0, max_value=100.0, value=30.0, step=5.0)
                 household_size = st.number_input("Average household size", min_value=1.0, max_value=8.0, value=2.4, step=0.1)
                 housing_types = st.multiselect("Housing types", ["Apartments", "Townhomes", "Detached", "Accessory units"], default=["Apartments", "Townhomes", "Detached"])
                 col_a, col_b = st.columns(2)
@@ -208,11 +225,22 @@ def _workspace_home():
                 st.rerun()
             except (ValueError, StorageError) as exc:
                 st.error(str(exc))
-    st.divider()
+    st.space("large")
+    st.subheader("From context to report", icon=":material/route:")
+    st.caption("A simple workflow keeps the evidence and assumptions visible at every step.")
     col_a, col_b, col_c = st.columns(3)
-    col_a.markdown("**1 · Explore**\n\nBring in streets, facilities, transit stops, and green features from OpenStreetMap.")
-    col_b.markdown("**2 · Plan and estimate**\n\nCreate alternatives from measurable quantities with editable cost assumptions.")
-    col_c.markdown("**3 · Compare and report**\n\nScreen costs and infrastructure scope, then export your study.")
+    with col_a.container(border=True):
+        st.markdown(":material/explore:")
+        st.markdown("**1 · Explore**")
+        st.write("Map streets, facilities, transit stops, and green features from OpenStreetMap.")
+    with col_b.container(border=True):
+        st.markdown(":material/design_services:")
+        st.markdown("**2 · Plan and estimate**")
+        st.write("Create alternatives from measurable quantities with editable cost assumptions.")
+    with col_c.container(border=True):
+        st.markdown(":material/analytics:")
+        st.markdown("**3 · Compare and report**")
+        st.write("Screen scope and budget, then export a transparent planning study.")
     st.caption("Map data © OpenStreetMap contributors · Price assumptions are illustrative · Traffic and transit service are not microsimulated.")
 
 
@@ -282,8 +310,8 @@ def _analysis_page(project):
             graph = _get_graph(project)
             if graph is None:
                 graph = _fetch_graph(project)
-            with st.status("Analyzing OpenStreetMap context…", expanded=True) as status:
-                status.write("Measuring street-network connectivity and OSM tags.")
+            with st.status("Analyzing Map context…", expanded=True) as status:
+                status.write("Measuring street-network connectivity and tags.")
                 project = _run_analysis(project, graph)
                 status.update(label="City analysis saved", state="complete", expanded=False)
             st.rerun()
@@ -292,7 +320,7 @@ def _analysis_page(project):
     if load_assets:
         try:
             with st.status("Loading public facilities, transit, and green-space features…", expanded=True) as status:
-                status.write("This is a separate OpenStreetMap feature query and may take a few minutes.")
+                status.write("This is a separate feature query and may take a few minutes.")
                 if include_buildings:
                     status.write("Building footprints are included and substantially increase response size.")
                 project = _load_city_assets(project, include_buildings)
@@ -340,7 +368,7 @@ def _analysis_page(project):
         st.caption("Building footprints are omitted from the fast feature query. Enable the optional setting above to include them; the count is not available otherwise.")
     if current.get("feature_query_error"):
         st.warning(f"Street analysis succeeded, but the separate supporting-feature query failed: {current['feature_query_error']}")
-    st.info("Traffic measures are typical modeled network travel times only when a trip is specified. No observed volume, congestion, crash, service-frequency, or SUMO simulation data is connected.")
+    st.info("Traffic measures are typical modeled network travel times only when a trip is specified. No observed volume, congestion, crash, service-frequency, or SUMO simulation data is connected. This feature is coming soon!")
 
 
 def _design_studio(project):
@@ -405,6 +433,15 @@ def _design_studio(project):
                           key=f"edit_design_choice_{project['id']}")
     st.markdown(f"### {chosen['name']}")
     st.write(chosen.get("rationale", ""))
+    if is_community:
+        st.subheader("Final community layout")
+        graph = _get_graph(project)
+        features = (project.get("analysis") or {}).get("features")
+        st_folium(project_map(graph, features, project.get("site_boundary"),
+                              conceptual_grid=chosen["name"], conceptual_layout=chosen),
+                  height=460, width=1200, returned_objects=[],
+                  key=f"community_layout_{project['id']}_{chosen['id']}")
+        st.caption("Conceptual street grid generated within the saved boundary. It is a planning visualization, not a surveyed or engineered road layout.")
     quantity_rows = [{"quantity": key, "infrastructure": COST_ITEMS.get(key, {}).get("label", key),
                       "unit": COST_ITEMS.get(key, {}).get("unit", ""), "amount": float(value)}
                      for key, value in chosen.get("quantities", {}).items()]
@@ -609,6 +646,12 @@ def _ai_page(project, model):
     prepared = []
     for design in designs:
         item = dict(design)
+        if design.get("kind") == "ai_proposal":
+            source = next((candidate for candidate in designs
+                           if candidate.get("id") == design.get("source_candidate_id")), None)
+            if source:
+                item["requirements"] = source.get("requirements")
+                item["land_use"] = source.get("land_use")
         item["cost"] = estimate_design_cost(item.get("quantities", {}), project.get("unit_cost_overrides"),
                                             float(project.get("location_cost_factor", 1.0)))
         prepared.append(item)
@@ -617,6 +660,15 @@ def _ai_page(project, model):
             st.markdown(f"### {design['name']}")
             st.write(design.get("rationale", ""))
             st.caption(f"Expected planning cost: {_money(design['cost']['expected_total_usd'])} · model scope: quantities and cost assumptions")
+            if project["project_type"] == "New community" and project.get("site_boundary"):
+                st.subheader("Street and land-use plan")
+                graph = _get_graph(project)
+                features = (project.get("analysis") or {}).get("features")
+                st_folium(project_map(graph, features, project.get("site_boundary"),
+                                      conceptual_grid=design["name"], conceptual_layout=design),
+                          height=380, width=1200, returned_objects=[],
+                          key=f"ai_layout_{project['id']}_{design['id']}")
+                st.caption("Blue: townhomes · purple: apartments · green: detached homes and parks · gold: commercial · red: civic/school. Conceptual only, not surveyed parcels or an engineered street plan.")
     has_key = bool(api_key())
     st.caption(f"Selected model: `{model or 'choose a model'}`. NIM requests send project type, objective labels, budget, alternative quantities, and costs; they exclude the project name, location, and drawn geometry.")
     if not has_key:
@@ -745,15 +797,16 @@ def _project_settings(project):
 
 def _project_workspace(project):
     with st.sidebar:
-        st.title("UrbanMind")
-        st.caption("Local urban planning workbench")
+        st.markdown("### UrbanMind")
         if st.button(":material/arrow_back: All projects", width="stretch"):
             st.session_state.pop("urbanmind_project_id", None)
             st.rerun()
-        st.markdown(f"**{project['name']}**")
-        st.caption(f"{_format_project_type(project)} · {project['location']}")
+        with st.container(border=True):
+            st.markdown(f"**{project['name']}**")
+            st.caption(f"{_format_project_type(project)} · {project['location']}")
         page = st.selectbox("Project workspace", NAV_ITEMS, key="urbanmind_page")
-        st.divider()
+        st.space("small")
+        st.caption("AI assistance")
         model_choice = st.selectbox("NVIDIA NIM model", [*MODEL_OPTIONS, "Custom model ID"], key="nim_model_choice")
         model = MODEL_OPTIONS.get(model_choice)
         if model_choice == "Custom model ID":
@@ -782,7 +835,7 @@ def _project_workspace(project):
         _comparison_page(project)
     elif page == "Reports":
         _reports_page(project)
-    st.divider()
+    st.space("large")
     st.caption("OpenStreetMap data © contributors · Convex project storage · Illustrative planning estimates only")
 
 

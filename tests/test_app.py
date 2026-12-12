@@ -62,7 +62,7 @@ class AppWorkflowTests(unittest.TestCase):
                 storage.PROJECTS_DIR = Path(temp)
                 app = AppTest.from_file(str(Path(__file__).resolve().parents[1] / "app.py"), default_timeout=45).run()
                 self.assertFalse(app.exception)
-                self.assertIn("UrbanMind workspace", [item.value for item in app.title])
+                self.assertIn("UrbanMind", [item.value for item in app.title])
                 self.assertTrue(any(button.label == "Create project" for button in app.button))
         finally:
             storage.PROJECTS_DIR = original

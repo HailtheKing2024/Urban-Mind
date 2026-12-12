@@ -1,6 +1,6 @@
 # UrbanMind
 
-UrbanMind is a local-first project workbench for early-stage neighborhood planning. Create a city-improvement or new-community study, map a compact OpenStreetMap area, review mapped infrastructure, generate alternatives, estimate costs, compare options against a budget, and export a report.
+UrbanMind is a cloud-backed project workbench for early-stage neighborhood planning. Create a city-improvement or new-community study, map a compact OpenStreetMap area, review mapped infrastructure, generate alternatives, estimate costs, compare options against a budget, and export a report.
 
 ## Run locally
 
@@ -18,7 +18,7 @@ uv pip install --python .venv/Scripts/python.exe -r requirements.txt
 .venv/Scripts/streamlit.exe run app.py
 ```
 
-Open the local URL printed by Streamlit. Projects are stored as JSON files in `.urbanmind/projects/`; cached OSM responses and graphs are stored in `.cache/osmnx/`. Both directories are ignored by Git. Set `URBANMIND_PROJECTS_DIR` to move local project files to another directory.
+Open the local URL printed by Streamlit. Projects are stored in Convex; cached OSM responses and graphs remain local in `.cache/osmnx/`. Existing JSON project files can be migrated with the command documented in the Convex setup section.
 
 ## Project workflow
 
@@ -95,3 +95,11 @@ For a future private Vercel deployment, deploy the Convex functions with `npm ru
 ## Code layout
 
 `projects/` owns local project storage. `data/` loads bounded OSM road and supporting layers. `analysis/` measures network and identifies evidence-based needs. `planning/` produces project alternatives. `design/` validates site geometry and handles quantity edits. `costs/` estimates transparent scenarios. `simulation/` compares physical quantities and budgets. `agent/` contains the local optimizer and optional NVIDIA NIM integration. `reports/` exports project studies. `visualization/` renders maps. `tests/` exercises the local workflows.
+
+
+## Features to be added:
+Traffic impact support.
+Better maps.
+Road closures and how they affect it.
+Live view of buildings and new buildings to be constructed.
+Maybe sign in feature.
