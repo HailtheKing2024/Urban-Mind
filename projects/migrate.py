@@ -1,4 +1,4 @@
-"""Safely copy existing local project files into the configured Convex deployment."""
+"""Explain how to migrate local projects through the authenticated app."""
 
 import argparse
 
@@ -21,20 +21,10 @@ def main() -> None:
     if args.overwrite and not args.apply:
         parser.error("--overwrite requires --apply")
 
-    result = migrate_local_projects_to_convex(
-        dry_run=not args.apply,
-        overwrite=args.overwrite,
+    parser.error(
+        "Local project migration now requires a signed-in account. "
+        "Open UrbanMind, sign in, and use Import local projects."
     )
-    if args.apply:
-        print(
-            f"Copied {result['copied']} project(s) to Convex; "
-            f"{result['already_present']} already matched. Local files were kept."
-        )
-    else:
-        print(
-            f"Dry run: {result['to_copy']} project(s) would be copied; "
-            f"{result['already_present']} already match. Run with --apply to upload."
-        )
 
 
 if __name__ == "__main__":

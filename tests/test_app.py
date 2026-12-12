@@ -19,31 +19,43 @@ class FakeConvexClient:
 
     def query(self, function_name, args):
         if function_name == "projects:list":
-            return [
-                project
-                for (owner_key, _), project in self.projects.items()
-                if owner_key == args["ownerKey"]
-            ]
+            return list(self.projects.values())
         if function_name == "projects:get":
-            return self.projects.get((args["ownerKey"], args["projectId"]))
+            return self.projects.get(args["projectId"])
         raise AssertionError(f"Unexpected Convex query: {function_name}")
 
     def mutation(self, function_name, args):
         if function_name == "projects:save":
-            self.projects[(args["ownerKey"], args["projectId"])] = args["project"]
+            self.projects[args["projectId"]] = args["project"]
             return args["project"]
         if function_name == "projects:remove":
-            return self.projects.pop((args["ownerKey"], args["projectId"]), None) is not None
+            return self.projects.pop(args["projectId"], None) is not None
         raise AssertionError(f"Unexpected Convex mutation: {function_name}")
 
 
 class AppWorkflowTests(unittest.TestCase):
     def setUp(self):
-        self.env_patcher = patch.dict(
-            os.environ,
-            {"CONVEX_OWNER_KEY": "x" * 32},
+        self.secrets_patcher = patch(
+            "streamlit.runtime.secrets.Secrets._parse",
+            return_value={
+                "auth": {
+                    "redirect_uri": "http://localhost:8501/oauth2callback",
+                    "cookie_secret": "test-cookie-secret",
+                    "google": {
+                        "client_id": "test-google-client-id",
+                        "client_secret": "test-google-client-secret",
+                        "server_metadata_url": "https://accounts.example/.well-known/openid-configuration",
+                    },
+                    "email": {
+                        "client_id": "test-auth0-client-id",
+                        "client_secret": "test-auth0-client-secret",
+                        "server_metadata_url": "https://example.auth0.com/.well-known/openid-configuration",
+                    },
+                },
+                "NVIDIA_API_KEY": "test-nvidia-key",
+            },
         )
-        self.env_patcher.start()
+        self.secrets_patcher.start()
         self.convex_patcher = patch(
             "projects.storage._convex_client",
             return_value=FakeConvexClient(),
@@ -52,15 +64,36 @@ class AppWorkflowTests(unittest.TestCase):
 
     def tearDown(self):
         self.convex_patcher.stop()
-        self.env_patcher.stop()
-        storage._make_convex_client.cache_clear()
+        self.secrets_patcher.stop()
+
+    @staticmethod
+    def _app(path, *, logged_in=True):
+        app = AppTest.from_file(path, default_timeout=45)
+        app.user = {
+            "is_logged_in": logged_in,
+            "sub": "test-user",
+            "name": "Test User",
+            "email": "test@example.com",
+            "tokens": {"id": "signed-id-token"},
+        }
+        return app
+
+    def test_unauthenticated_users_cannot_access_projects(self):
+        app = self._app(
+            str(Path(__file__).resolve().parents[1] / "app.py"),
+            logged_in=False,
+        ).run()
+        self.assertFalse(app.exception)
+        self.assertTrue(any(button.label == "Continue with Google" for button in app.button))
+        self.assertTrue(any(button.label == "Continue with email" for button in app.button))
+        self.assertFalse(any("Could not load projects" in item.value for item in app.error))
 
     def test_workspace_starts_without_network_or_provider_credentials(self):
         original = storage.PROJECTS_DIR
         try:
             with TemporaryDirectory() as temp:
                 storage.PROJECTS_DIR = Path(temp)
-                app = AppTest.from_file(str(Path(__file__).resolve().parents[1] / "app.py"), default_timeout=45).run()
+                app = self._app(str(Path(__file__).resolve().parents[1] / "app.py")).run()
                 self.assertFalse(app.exception)
                 self.assertTrue(any("Turn local context" in item.value for item in app.html))
                 app.button[0].click().run()
@@ -77,10 +110,7 @@ class AppWorkflowTests(unittest.TestCase):
             "projects.storage._convex_client",
             side_effect=storage.StorageConfigurationError("Convex is not configured."),
         ):
-            app = AppTest.from_file(
-                str(Path(__file__).resolve().parents[1] / "app.py"),
-                default_timeout=45,
-            ).run()
+            app = self._app(str(Path(__file__).resolve().parents[1] / "app.py")).run()
             app.button[0].click().run()
         self.assertFalse(app.exception)
         self.assertIn(
@@ -93,7 +123,7 @@ class AppWorkflowTests(unittest.TestCase):
         try:
             with TemporaryDirectory() as temp:
                 storage.PROJECTS_DIR = Path(temp)
-                app = AppTest.from_file(str(Path(__file__).resolve().parents[1] / "app.py"), default_timeout=45).run()
+                app = self._app(str(Path(__file__).resolve().parents[1] / "app.py")).run()
                 app.button[0].click().run()
                 app.text_input[0].set_value("Berkeley complete streets")
                 app.button[0].click().run()
@@ -129,7 +159,7 @@ class AppWorkflowTests(unittest.TestCase):
                 graph.add_edge(2, 3, key=0, length=110, highway="residential")
                 app_path = str(Path(__file__).resolve().parents[1] / "app.py")
                 for page in ["City Explorer", "Analysis", "Design Studio", "Cost Estimator", "Simulation Lab", "AI Planner", "Comparison", "Reports"]:
-                    app = AppTest.from_file(app_path, default_timeout=45)
+                    app = self._app(app_path)
                     app.session_state["urbanmind_landing_complete"] = True
                     app.session_state["urbanmind_project_id"] = project["id"]
                     app.session_state["urbanmind_page"] = page
@@ -176,7 +206,7 @@ class AppWorkflowTests(unittest.TestCase):
                                              "community": 1, "green": 1, "trails": 2, "cycleways": 1, "footways": 0},
                                  "green_area_m2": 10000, "items": [], "feature_count": 7,
                                  "trail_length_m": 1500, "building_footprints_included": False}
-                app = AppTest.from_file(str(Path(__file__).resolve().parents[1] / "app.py"), default_timeout=45)
+                app = self._app(str(Path(__file__).resolve().parents[1] / "app.py"))
                 app.session_state["urbanmind_landing_complete"] = True
                 app.session_state["urbanmind_project_id"] = project["id"]
                 app.session_state["urbanmind_page"] = "Analysis"
@@ -209,7 +239,7 @@ class AppWorkflowTests(unittest.TestCase):
                 project = update_project(project, site_boundary=boundary,
                                          analysis={"network": network, "features": None, "features_loaded": False,
                                                    "access": {}, "environment": {}, "needs": []})
-                app = AppTest.from_file(str(Path(__file__).resolve().parents[1] / "app.py"), default_timeout=45)
+                app = self._app(str(Path(__file__).resolve().parents[1] / "app.py"))
                 app.session_state["urbanmind_landing_complete"] = True
                 app.session_state["urbanmind_project_id"] = project["id"]
                 app.session_state["urbanmind_page"] = "Design Studio"

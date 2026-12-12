@@ -1,16 +1,27 @@
 import type { AuthConfig } from "convex/server";
 
-const applicationID = process.env.GOOGLE_CLIENT_ID;
+const providers: NonNullable<AuthConfig["providers"]> = [];
 
-if (!applicationID) {
-  throw new Error("GOOGLE_CLIENT_ID is required for Convex authentication.");
+if (process.env.GOOGLE_CLIENT_ID) {
+  providers.push({
+    domain: "https://accounts.google.com",
+    applicationID: process.env.GOOGLE_CLIENT_ID,
+  });
+}
+
+if (process.env.AUTH0_DOMAIN && process.env.AUTH0_CLIENT_ID) {
+  providers.push({
+    domain: process.env.AUTH0_DOMAIN,
+    applicationID: process.env.AUTH0_CLIENT_ID,
+  });
+}
+
+if (providers.length === 0) {
+  throw new Error(
+    "GOOGLE_CLIENT_ID or AUTH0_DOMAIN and AUTH0_CLIENT_ID are required for Convex authentication.",
+  );
 }
 
 export default {
-  providers: [
-    {
-      domain: "https://accounts.google.com",
-      applicationID,
-    },
-  ],
+  providers,
 } satisfies AuthConfig;

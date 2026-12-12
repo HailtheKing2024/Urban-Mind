@@ -1,1 +1,1 @@
-"""Local planning project storage and lifecycle."""
+"""Account-backed planning project storage and lifecycle."""

@@ -32,18 +32,14 @@ class FakeConvexClient:
 
     def query(self, function_name, args):
         if function_name == "projects:list":
-            return [
-                project
-                for (owner_key, _), project in self.projects.items()
-                if owner_key == args["ownerKey"]
-            ]
+            return list(self.projects.values())
         if function_name == "projects:get":
-            return self.projects.get((args["ownerKey"], args["projectId"]))
+            return self.projects.get(args["projectId"])
         raise AssertionError(f"Unexpected Convex query: {function_name}")
 
     def mutation(self, function_name, args):
         if function_name == "projects:save":
-            self.projects[(args["ownerKey"], args["projectId"])] = args["project"]
+            self.projects[args["projectId"]] = args["project"]
             return args["project"]
         raise AssertionError(f"Unexpected Convex mutation: {function_name}")
 
@@ -62,7 +58,7 @@ class PlanningSystemTests(unittest.TestCase):
     def test_project_lifecycle_is_persisted_and_validated(self):
         original = storage.PROJECTS_DIR
         try:
-            with patch.dict(os.environ, {"CONVEX_OWNER_KEY": "x" * 32}), patch(
+            with patch.dict(os.environ, {}, clear=False), patch(
                 "projects.storage._convex_client",
                 return_value=FakeConvexClient(),
             ):

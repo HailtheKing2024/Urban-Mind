@@ -14,21 +14,17 @@ class FakeConvexClient:
 
     def query(self, function_name, args):
         if function_name == "projects:list":
-            return [
-                project
-                for (owner_key, _), project in self.projects.items()
-                if owner_key == args["ownerKey"]
-            ]
+            return list(self.projects.values())
         if function_name == "projects:get":
-            return self.projects.get((args["ownerKey"], args["projectId"]))
+            return self.projects.get(args["projectId"])
         raise AssertionError(f"Unexpected Convex query: {function_name}")
 
     def mutation(self, function_name, args):
         if function_name != "projects:save":
             if function_name == "projects:remove":
-                return self.projects.pop((args["ownerKey"], args["projectId"]), None) is not None
+                return self.projects.pop(args["projectId"], None) is not None
             raise AssertionError(f"Unexpected Convex mutation: {function_name}")
-        self.projects[(args["ownerKey"], args["projectId"])] = args["project"]
+        self.projects[args["projectId"]] = args["project"]
         return args["project"]
 
 
@@ -62,11 +58,10 @@ class ProjectStorageTests(unittest.TestCase):
     def tearDown(self):
         storage.PROJECTS_DIR = self.original_projects_dir
         self.temp.cleanup()
-        storage._make_convex_client.cache_clear()
 
     def test_convex_is_the_only_active_storage_backend(self):
         project = sample_project()
-        with patch.dict(os.environ, {"CONVEX_OWNER_KEY": "x" * 32}, clear=False), patch(
+        with patch.dict(os.environ, {}, clear=False), patch(
             "projects.storage._convex_client", return_value=self.client
         ):
             self.assertEqual(storage.storage_backend(), "convex")
@@ -92,10 +87,7 @@ class ProjectStorageTests(unittest.TestCase):
 
     def test_convex_backend_lists_loads_and_saves_without_local_writes(self):
         project = sample_project()
-        with patch.dict(
-            os.environ,
-            {"CONVEX_OWNER_KEY": "x" * 32},
-        ), patch(
+        with patch.dict(os.environ, {}, clear=False), patch(
             "projects.storage._convex_client", return_value=self.client
         ):
             self.assertEqual(storage.save_project(project), project)
@@ -106,7 +98,7 @@ class ProjectStorageTests(unittest.TestCase):
         self.assertEqual(list(Path(self.temp.name).glob("*.json")), [])
 
     def test_convex_rejects_invalid_ids_and_oversized_documents(self):
-        backend = storage.ConvexProjectStorage(self.client, "x" * 32)
+        backend = storage.ConvexProjectStorage(self.client)
         with self.assertRaises(ValueError):
             backend.save_project({"id": "not-a-uuid"})
         with self.assertRaises(storage.StorageError):
@@ -115,7 +107,7 @@ class ProjectStorageTests(unittest.TestCase):
     def test_migration_dry_run_preserves_local_data_then_copies_idempotently(self):
         project = sample_project()
         write_local_project(project)
-        with patch.dict(os.environ, {"CONVEX_OWNER_KEY": "x" * 32}), patch(
+        with patch.dict(os.environ, {}, clear=False), patch(
             "projects.storage._convex_client", return_value=self.client
         ):
             dry_run = storage.migrate_local_projects_to_convex()
@@ -133,29 +125,28 @@ class ProjectStorageTests(unittest.TestCase):
     def test_migration_stops_on_conflict_unless_overwrite_is_requested(self):
         project = sample_project()
         write_local_project(project)
-        owner_key = "x" * 32
-        self.client.projects[(owner_key, project["id"])] = sample_project(name="Different remote project")
-        with patch.dict(os.environ, {"CONVEX_OWNER_KEY": owner_key}), patch(
+        self.client.projects[project["id"]] = sample_project(name="Different remote project")
+        with patch.dict(os.environ, {}, clear=False), patch(
             "projects.storage._convex_client", return_value=self.client
         ):
             with self.assertRaises(storage.StorageError):
                 storage.migrate_local_projects_to_convex(dry_run=False)
             result = storage.migrate_local_projects_to_convex(dry_run=False, overwrite=True)
         self.assertEqual(result["copied"], 1)
-        self.assertEqual(self.client.projects[(owner_key, project["id"])], project)
+        self.assertEqual(self.client.projects[project["id"]], project)
 
-    def test_convex_projects_are_scoped_to_the_workspace_secret(self):
-        first = sample_project()
-        second = sample_project(name="Different workspace")
-        self.client.projects[("a" * 32, first["id"])] = first
-        self.client.projects[("b" * 32, second["id"])] = second
-        self.assertEqual(storage.ConvexProjectStorage(self.client, "a" * 32).list_projects(), [first])
-        self.assertEqual(storage.ConvexProjectStorage(self.client, "b" * 32).list_projects(), [second])
+    def test_convex_client_uses_the_signed_identity_token(self):
+        with patch("convex.ConvexClient") as convex_client:
+            client = storage._make_convex_client(
+                "https://example.convex.cloud",
+                "signed-id-token",
+            )
+        convex_client.assert_called_once_with("https://example.convex.cloud")
+        client.set_auth.assert_called_once_with("signed-id-token")
 
     def test_convex_configuration_errors_do_not_include_secret_values(self):
         with patch.dict(os.environ, {}, clear=False):
             os.environ.pop("CONVEX_URL", None)
-            os.environ.pop("CONVEX_OWNER_KEY", None)
             with patch("projects.storage._convex_client", side_effect=storage.StorageConfigurationError("missing")):
                 with self.assertRaises(storage.StorageConfigurationError):
                     storage.list_projects()

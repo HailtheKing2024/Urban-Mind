@@ -1,6 +1,8 @@
-"""UrbanMind local-first urban planning workspace."""
+"""UrbanMind account-backed urban planning workspace."""
 
 from datetime import datetime, timezone
+from collections.abc import Mapping
+import time
 
 import networkx as nx
 import pandas as pd
@@ -25,7 +27,12 @@ from network.routing import calculate_route
 from planning.community_planner import generate_community_designs
 from planning.improvement_planner import generate_improvement_designs
 from projects.manager import create_project, list_projects, load_project, update_project
-from projects.storage import StorageError
+from projects.storage import (
+    StorageError,
+    list_local_projects,
+    migrate_local_projects_to_convex,
+    set_session_auth_token,
+)
 from reports.generator import project_report, report_json, report_markdown
 from simulation.comparison import compare_designs
 from simulation.environment import estimate_emissions
@@ -54,6 +61,68 @@ PROBLEM_LABELS = {**OBJECTIVE_LABELS, "connectivity": "Street connectivity",
 ISSUE_LABELS = {key: label for key, label in PROBLEM_LABELS.items() if key != "cost"}
 NAV_ITEMS = ["City Explorer", "Analysis", "Design Studio", "Cost Estimator", "Simulation Lab", "AI Planner", "Comparison", "Reports"]
 PROJECT_TYPE_OPTIONS = ["City improvement", "New community"]
+
+
+def _auth_configuration() -> tuple[Mapping, dict[str, Mapping]]:
+    try:
+        auth = st.secrets.get("auth")
+    except (FileNotFoundError, KeyError):
+        return {}, {}
+    if not isinstance(auth, Mapping) or not all(
+        auth.get(key)
+        for key in ("redirect_uri", "cookie_secret", "client_id", "client_secret", "server_metadata_url")
+    ):
+        if not isinstance(auth, Mapping) or not all(
+            auth.get(key)
+            for key in ("redirect_uri", "cookie_secret")
+        ):
+            return {}, {}
+
+    providers = {}
+    for provider_name in ("google", "email"):
+        provider = auth.get(provider_name)
+        if isinstance(provider, Mapping) and all(
+            provider.get(key)
+            for key in ("client_id", "client_secret", "server_metadata_url")
+        ):
+            providers[provider_name] = provider
+
+    if not providers and all(
+        auth.get(key)
+        for key in ("client_id", "client_secret", "server_metadata_url")
+    ):
+        providers["google"] = auth
+
+    return auth, providers
+
+
+def _require_authenticated_user() -> None:
+    _, providers = _auth_configuration()
+    if not providers:
+        st.title("Account setup required", icon=":material/account_circle:")
+        st.error(
+            "Configure Google or email OIDC in Streamlit secrets before using UrbanMind.",
+            icon=":material/error:",
+        )
+        st.caption("The app requires verified sign-in so projects are isolated by account.")
+        st.stop()
+    if not st.user.is_logged_in:
+        _landing_page(authenticated=False, providers=providers)
+        st.stop()
+    expires_at = st.user.get("exp")
+    if isinstance(expires_at, (int, float)) and expires_at <= time.time():
+        st.logout()
+        st.stop()
+    try:
+        identity_token = st.user.tokens["id"]
+    except (KeyError, AttributeError):
+        st.error(
+            "Sign-in is configured, but the identity token is not exposed.",
+            icon=":material/error:",
+        )
+        st.caption("Add `expose_tokens = \"id\"` to the `[auth]` section in Streamlit secrets.")
+        st.stop()
+    set_session_auth_token(identity_token)
 
 
 def _money(value):
@@ -120,7 +189,7 @@ def _format_project_type(project):
     return "New community" if project.get("project_type") == "New community" else "City improvement"
 
 
-def _landing_page():
+def _landing_page(*, authenticated: bool, providers: dict[str, Mapping] | None = None):
     st.html(
         """
         <style>
@@ -269,21 +338,37 @@ def _landing_page():
         """
     )
     with st.container(horizontal=True, horizontal_alignment="left", gap="medium"):
-        if st.button(
-            "Start planning",
-            icon=":material/arrow_forward:",
-            type="primary",
-            width="stretch",
-        ):
-            st.session_state["urbanmind_landing_complete"] = True
-            st.rerun()
-        if st.button(
-            "View projects",
-            icon=":material/folder_open:",
-            width="stretch",
-        ):
-            st.session_state["urbanmind_landing_complete"] = True
-            st.rerun()
+        if authenticated:
+            if st.button(
+                "Start planning",
+                icon=":material/arrow_forward:",
+                type="primary",
+                width="stretch",
+            ):
+                st.session_state["urbanmind_landing_complete"] = True
+                st.rerun()
+            if st.button(
+                "View projects",
+                icon=":material/folder_open:",
+                width="stretch",
+            ):
+                st.session_state["urbanmind_landing_complete"] = True
+                st.rerun()
+        else:
+            providers = providers or {}
+            if "google" in providers and st.button(
+                "Continue with Google",
+                icon=":material/login:",
+                type="primary",
+                width="stretch",
+            ):
+                st.login("google")
+            if "email" in providers and st.button(
+                "Continue with email",
+                icon=":material/mail:",
+                width="stretch",
+            ):
+                st.login("email")
 
     st.space("large")
     st.subheader("A connected planning workflow", icon=":material/route:")
@@ -436,6 +521,31 @@ def _workspace_home():
                     st.error(str(exc))
 
     st.space("large")
+    local_projects = list_local_projects()
+    if local_projects:
+        with st.container(border=True):
+            st.subheader("Import existing studies", icon=":material/upload:")
+            st.write(
+                f"Found {len(local_projects)} local JSON project(s). "
+                "Import them into your signed-in account without deleting the original files."
+            )
+            if st.button(
+                "Import local projects",
+                icon=":material/cloud_upload:",
+                type="primary",
+            ):
+                try:
+                    result = migrate_local_projects_to_convex(dry_run=False)
+                except StorageError as exc:
+                    st.error(str(exc), icon=":material/error:")
+                else:
+                    st.success(
+                        f"Imported {result['copied']} project(s); "
+                        f"{result['already_present']} already matched."
+                    )
+                    st.rerun()
+
+    st.space("small")
     st.subheader("Your projects", icon=":material/folder:")
     st.caption("Open a saved study or continue where you left off.")
     try:
@@ -1052,6 +1162,9 @@ def _project_workspace(project):
         with st.container(border=True):
             st.markdown(f"**{project['name']}**")
             st.caption(f"{_format_project_type(project)} · {project['location']}")
+        st.caption(f"Signed in as {st.user.get('name') or st.user.get('email') or 'your account'}")
+        if st.button("Sign out", icon=":material/logout:", width="stretch"):
+            st.logout()
         page = st.selectbox("Project workspace", NAV_ITEMS, key="urbanmind_page")
         st.space("small")
         st.caption("AI assistance")
@@ -1087,8 +1200,10 @@ def _project_workspace(project):
     st.caption("OpenStreetMap data © contributors · Convex project storage · Illustrative planning estimates only")
 
 
+_require_authenticated_user()
+
 if not st.session_state.get("urbanmind_landing_complete", False):
-    _landing_page()
+    _landing_page(authenticated=True)
 elif "urbanmind_project_id" not in st.session_state:
     _workspace_home()
 else:

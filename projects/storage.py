@@ -5,9 +5,8 @@ from __future__ import annotations
 import json
 import os
 import re
-from functools import lru_cache
+from contextvars import ContextVar
 from pathlib import Path
-from urllib.parse import urlparse
 
 PROJECTS_DIR = Path(
     os.getenv(
@@ -17,7 +16,10 @@ PROJECTS_DIR = Path(
 )
 _PROJECT_ID = re.compile(r"^[a-f0-9-]{36}$")
 _CONVEX_SAFE_DOCUMENT_BYTES = 900_000
-_LOCAL_CONVEX_OWNER_KEY = "urbanmind-local-workspace-key-v1"
+_AUTH_TOKEN: ContextVar[str | None] = ContextVar(
+    "urbanmind_convex_auth_token",
+    default=None,
+)
 
 
 class StorageError(RuntimeError):
@@ -51,8 +53,14 @@ def storage_backend() -> str:
     return "convex"
 
 
-@lru_cache(maxsize=2)
-def _make_convex_client(url: str):
+def set_session_auth_token(token: str) -> None:
+    """Set the verified identity token for the current Streamlit session."""
+    if not token:
+        raise StorageConfigurationError("A signed identity token is required.")
+    _AUTH_TOKEN.set(token)
+
+
+def _make_convex_client(url: str, auth_token: str):
     try:
         from convex import ConvexClient
     except ImportError as exc:
@@ -60,7 +68,9 @@ def _make_convex_client(url: str):
             "Convex storage requires the 'convex' Python package. Install the project requirements."
         ) from exc
 
-    return ConvexClient(url)
+    client = ConvexClient(url)
+    client.set_auth(auth_token)
+    return client
 
 
 def _convex_client():
@@ -69,24 +79,12 @@ def _convex_client():
         raise StorageConfigurationError(
             "Convex storage is selected, but CONVEX_URL is missing. Add it to the environment or Streamlit secrets."
         )
-    return _make_convex_client(url)
-
-
-def _convex_owner_key() -> str:
-    owner_key = _setting("CONVEX_OWNER_KEY")
-    if owner_key:
-        if len(owner_key) < 32:
-            raise StorageConfigurationError(
-                "CONVEX_OWNER_KEY must contain at least 32 characters."
-            )
-        return owner_key
-
-    url = _setting("CONVEX_URL") or ""
-    if urlparse(url).hostname in {"localhost", "127.0.0.1", "::1"}:
-        return _LOCAL_CONVEX_OWNER_KEY
-    raise StorageConfigurationError(
-        "Remote Convex storage requires CONVEX_OWNER_KEY. Set a random secret of at least 32 characters, and keep the app private."
-    )
+    auth_token = _AUTH_TOKEN.get()
+    if not auth_token:
+        raise StorageConfigurationError(
+            "A signed identity token is required before Convex project storage can be used."
+        )
+    return _make_convex_client(url, auth_token)
 
 
 def _prepare_convex_project(project: dict) -> dict:
@@ -106,16 +104,11 @@ def _prepare_convex_project(project: dict) -> dict:
 class ConvexProjectStorage:
     """Small adapter over the private Convex functions in ``convex/projects.ts``."""
 
-    def __init__(self, client=None, owner_key: str | None = None):
+    def __init__(self, client=None):
         self._client = client if client is not None else _convex_client()
-        self._owner_key = owner_key if owner_key is not None else _convex_owner_key()
-        if not self._owner_key or len(self._owner_key) < 32:
-            raise StorageConfigurationError(
-                "Convex storage is selected, but CONVEX_OWNER_KEY is missing or too short. Set a random secret of at least 32 characters."
-            )
 
     def list_projects(self) -> list[dict]:
-        projects = self._client.query("projects:list", {"ownerKey": self._owner_key})
+        projects = self._client.query("projects:list", {})
         return sorted(projects or [], key=lambda item: item.get("updated_at", ""), reverse=True)
 
     def load_project(self, project_id: str, *, missing_ok: bool = False) -> dict | None:
@@ -123,7 +116,7 @@ class ConvexProjectStorage:
             raise ValueError("Invalid project identifier.")
         project = self._client.query(
             "projects:get",
-            {"ownerKey": self._owner_key, "projectId": project_id},
+            {"projectId": project_id},
         )
         if project is None and not missing_ok:
             raise KeyError("Project not found.")
@@ -134,7 +127,6 @@ class ConvexProjectStorage:
         self._client.mutation(
             "projects:save",
             {
-                "ownerKey": self._owner_key,
                 "projectId": prepared["id"],
                 "project": prepared,
             },
@@ -147,7 +139,7 @@ class ConvexProjectStorage:
         return bool(
             self._client.mutation(
                 "projects:remove",
-                {"ownerKey": self._owner_key, "projectId": project_id},
+                {"projectId": project_id},
             )
         )
 

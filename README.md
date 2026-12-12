@@ -54,6 +54,54 @@ Create `.streamlit/secrets.toml` and set `NVIDIA_API_KEY = "your-key"`, or provi
 
 AI design generation sends project type, objective labels, budget, local candidate quantities, and candidate costs. AI ranking sends the alternatives and objectives. Requests exclude the project name, location, and drawn boundary geometry. Returned candidate IDs and quantities are validated locally; AI explanations are advisory and must be reviewed.
 
+## Account sign-in
+
+UrbanMind supports Google and passwordless email sign-in through OIDC and verifies the signed identity token in Convex. Projects are scoped to the authenticated account, not to a shared application key.
+
+1. Create a Google OAuth web application and, if you want email sign-in, an Auth0 application with passwordless email enabled. Add these callback URLs to each provider:
+
+   ```text
+   http://localhost:8501/oauth2callback
+   https://your-app.streamlit.app/oauth2callback
+   ```
+
+2. Configure `.streamlit/secrets.toml` for local use or add the same values to Streamlit Community Cloud's **Settings → Secrets**:
+
+   ```toml
+   [auth]
+   redirect_uri = "http://localhost:8501/oauth2callback"
+   cookie_secret = "a-long-random-secret"
+   expose_tokens = "id"
+
+   [auth.google]
+   client_id = "your-google-client-id"
+   client_secret = "your-google-client-secret"
+   server_metadata_url = "https://accounts.google.com/.well-known/openid-configuration"
+
+   [auth.email]
+   client_id = "your-auth0-client-id"
+   client_secret = "your-auth0-client-secret"
+   server_metadata_url = "https://your-tenant.auth0.com/.well-known/openid-configuration"
+
+   CONVEX_URL = "https://your-deployment.convex.cloud"
+   GOOGLE_CLIENT_ID = "your-google-client-id"
+   AUTH0_DOMAIN = "https://your-tenant.auth0.com"
+   AUTH0_CLIENT_ID = "your-auth0-client-id"
+   ```
+
+3. Set the provider IDs in the Convex deployment:
+
+   ```powershell
+   npm run convex:dev
+   # Local: add GOOGLE_CLIENT_ID to .env.local
+
+   npx convex env set GOOGLE_CLIENT_ID your-google-client-id
+   npx convex env set AUTH0_DOMAIN https://your-tenant.auth0.com
+   npx convex env set AUTH0_CLIENT_ID your-auth0-client-id
+   ```
+
+4. Deploy the Convex functions with `npm run convex:deploy`, then restart Streamlit. Users must sign in before projects can be listed or saved.
+
 ## Checks
 
 Run the automated local suite without contacting external services:
@@ -78,19 +126,12 @@ The app uses Convex for project storage and requires a Convex deployment and int
    CONVEX_URL = "http://127.0.0.1:3210"
    ```
 
-   Localhost uses a fixed local workspace partition key, so it needs no cloud credentials. Convex data is stored on this computer under `.convex/`. The local backend must be running before Streamlit starts.
+   Convex data is stored on this computer under `.convex/`. The local backend must be running before Streamlit starts.
 4. Restart Streamlit. New projects and edits will be saved to Convex.
 
-Existing `.urbanmind/projects/*.json` files are never uploaded automatically. To copy them, configure Convex, then run a dry run followed by the explicit upload command:
+Existing `.urbanmind/projects/*.json` files are never uploaded automatically. After signing in locally, UrbanMind shows an **Import local projects** action that copies them into the signed-in account and retains the original files. Imports skip identical projects and stop on conflicts. Each Convex project is limited to a conservative 900 KB payload; raw road graphs and map caches remain local.
 
-```powershell
-.venv/Scripts/python.exe -m projects.migrate
-.venv/Scripts/python.exe -m projects.migrate --apply
-```
-
-The migration retains local files, skips identical projects, and stops on conflicts. `--overwrite` is available only with `--apply`. Each Convex project is limited to a conservative 900 KB payload; raw road graphs and map caches remain local.
-
-For a future private Vercel deployment, deploy the Convex functions with `npm run convex:deploy` using a production `CONVEX_DEPLOY_KEY`. Remote Convex mode requires a random `CONVEX_OWNER_KEY` secret and is suitable only for a private single-user app; a public or multi-user launch needs an authentication provider and JWT-validated owner-scoped functions before deployment. Live traffic remains unconfigured until a provider is selected; the Convex project store does not change OSM/Overpass road-network imports.
+For a future private Vercel deployment, deploy the Convex functions with `npm run convex:deploy` using a production `CONVEX_DEPLOY_KEY`. Live traffic remains unconfigured until a provider is selected; the Convex project store does not change OSM/Overpass road-network imports.
 
 ## Code layout
 
