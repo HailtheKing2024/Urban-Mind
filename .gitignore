@@ -1,6 +1,8 @@
 __pycache__/
 *.py[cod]
 .venv/
+.agents/
+.claude/
 node_modules/
 .uv-cache/
 .npm-cache/
