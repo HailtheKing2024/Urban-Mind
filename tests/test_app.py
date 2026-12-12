@@ -16,12 +16,15 @@ import networkx as nx
 class FakeConvexClient:
     def __init__(self):
         self.projects = {}
+        self.users = {}
 
     def query(self, function_name, args):
         if function_name == "projects:list":
             return list(self.projects.values())
         if function_name == "projects:get":
             return self.projects.get(args["projectId"])
+        if function_name == "users:getProfile":
+            return self.users.get("current")
         raise AssertionError(f"Unexpected Convex query: {function_name}")
 
     def mutation(self, function_name, args):
@@ -30,10 +33,24 @@ class FakeConvexClient:
             return args["project"]
         if function_name == "projects:remove":
             return self.projects.pop(args["projectId"], None) is not None
+        if function_name == "users:setProfile":
+            profile = dict(self.users.get("current") or {})
+            if "displayName" in args:
+                profile["displayName"] = args["displayName"]
+            if "settings" in args:
+                profile["settings"] = args["settings"]
+            self.users["current"] = profile
+            return profile
         raise AssertionError(f"Unexpected Convex mutation: {function_name}")
 
 
 class AppWorkflowTests(unittest.TestCase):
+    @staticmethod
+    def _click_button(app, label: str):
+        matches = [button for button in app.button if button.label == label]
+        assert matches, f"Button {label!r} not found. Visible: {[b.label for b in app.button]}"
+        return matches[0].click().run()
+
     def setUp(self):
         self.secrets_patcher = patch(
             "streamlit.runtime.secrets.Secrets._parse",
@@ -123,7 +140,7 @@ class AppWorkflowTests(unittest.TestCase):
                 app = self._app(str(Path(__file__).resolve().parents[1] / "app.py")).run()
                 self.assertFalse(app.exception)
                 self.assertTrue(any("Turn local context" in item.value for item in app.html))
-                app.button[0].click().run()
+                self._click_button(app, "Start planning")
                 self.assertTrue(any(button.label == "Create project" for button in app.button))
         finally:
             storage.PROJECTS_DIR = original
@@ -138,7 +155,7 @@ class AppWorkflowTests(unittest.TestCase):
             side_effect=storage.StorageConfigurationError("Convex is not configured."),
         ):
             app = self._app(str(Path(__file__).resolve().parents[1] / "app.py")).run()
-            app.button[0].click().run()
+            self._click_button(app, "Start planning")
         self.assertFalse(app.exception)
         self.assertIn(
             "Could not load projects: Convex is not configured.",
@@ -151,9 +168,11 @@ class AppWorkflowTests(unittest.TestCase):
             with TemporaryDirectory() as temp:
                 storage.PROJECTS_DIR = Path(temp)
                 app = self._app(str(Path(__file__).resolve().parents[1] / "app.py")).run()
-                app.button[0].click().run()
-                app.text_input[0].set_value("Berkeley complete streets")
-                app.button[0].click().run()
+                self._click_button(app, "Start planning")
+                name_inputs = [ti for ti in app.text_input if ti.label == "Project name"]
+                assert name_inputs, "Project name input not found"
+                name_inputs[0].set_value("Berkeley complete streets")
+                self._click_button(app, "Create project")
                 self.assertFalse(app.exception)
                 self.assertEqual(storage.list_projects()[0]["name"], "Berkeley complete streets")
                 self.assertIn("City Explorer", [item.value for item in app.title])

@@ -182,6 +182,37 @@ def delete_project(project_id: str) -> bool:
     return ConvexProjectStorage().delete_project(project_id)
 
 
+def get_user_profile() -> dict | None:
+    """Return the signed-in user's profile, or None before it is created."""
+    client = _convex_client()
+    profile = client.query("users:getProfile", {})
+    if profile is None:
+        return None
+    return {
+        "display_name": profile.get("displayName") or None,
+        "settings": profile.get("settings") or {},
+    }
+
+
+def save_user_profile(*, display_name: str | None = None, settings: dict | None = None) -> dict:
+    """Create or update the signed-in user's profile. None leaves a field unchanged."""
+    if display_name is not None:
+        display_name = str(display_name).strip()
+        if len(display_name) > 40:
+            raise ValueError("Display name must be 40 characters or fewer.")
+    client = _convex_client()
+    args: dict = {}
+    if display_name is not None:
+        args["displayName"] = display_name
+    if settings is not None:
+        args["settings"] = settings
+    profile = client.mutation("users:setProfile", args)
+    return {
+        "display_name": profile.get("displayName") or None,
+        "settings": profile.get("settings") or {},
+    }
+
+
 def migrate_local_projects_to_convex(*, dry_run: bool = True, overwrite: bool = False) -> dict[str, int]:
     """Copy local projects to Convex, preserving local files and detecting conflicts."""
     local_projects = _list_local_projects()

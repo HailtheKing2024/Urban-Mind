@@ -231,6 +231,48 @@ def _account_page(providers: dict[str, Mapping]) -> None:
         st.rerun()
 
 
+def _account_menu() -> None:
+    """Top-right account popover: display name, settings, and sign out."""
+    from projects.storage import StorageError, get_user_profile, save_user_profile
+
+    email = st.user.get("email") or ""
+    profile = st.session_state.get("urbanmind_profile")
+    if profile is None:
+        try:
+            profile = get_user_profile() or {}
+            st.session_state["urbanmind_profile"] = profile
+        except Exception:
+            profile = {}
+            st.session_state["urbanmind_profile"] = profile
+
+    display_name = (profile or {}).get("display_name") or st.user.get("name") or email or "Account"
+    with st.container(horizontal=True, horizontal_alignment="right"):
+        with st.popover(display_name, icon=":material/account_circle:"):
+            if email:
+                st.caption(f"Signed in as **{email}**")
+            new_name = st.text_input(
+                "Display name",
+                value=(profile or {}).get("display_name") or "",
+                max_chars=40,
+                placeholder=st.user.get("name") or "Your name",
+                help="Shown instead of your email address on the account menu.",
+            )
+            if st.button("Save settings", icon=":material/save:", width="stretch"):
+                try:
+                    saved = save_user_profile(display_name=new_name)
+                    st.session_state["urbanmind_profile"] = saved
+                    st.toast("Account settings saved.", icon=":material/check_circle:")
+                    st.rerun()
+                except ValueError as exc:
+                    st.error(str(exc), icon=":material/error:")
+                except StorageError as exc:
+                    st.error(f"Could not save settings: {exc}", icon=":material/cloud_off:")
+            st.divider()
+            if st.button("Sign out", icon=":material/logout:", width="stretch"):
+                st.session_state.pop("urbanmind_profile", None)
+                st.logout()
+
+
 def _landing_page(*, authenticated: bool, providers: dict[str, Mapping] | None = None):
     st.html(
         """
@@ -1270,6 +1312,7 @@ def _project_workspace(project):
 
 
 _require_authenticated_user()
+_account_menu()
 
 if not st.session_state.get("urbanmind_landing_complete", False):
     _landing_page(authenticated=True)

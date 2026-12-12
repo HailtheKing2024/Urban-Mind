@@ -12,4 +12,9 @@ export default defineSchema({
     .index("by_owner_project", ["ownerKey", "projectId"])
     .index("by_owner_id", ["ownerId"])
     .index("by_owner_id_project", ["ownerId", "projectId"]),
+  users: defineTable({
+    ownerId: v.string(),
+    displayName: v.optional(v.string()),
+    settings: v.optional(v.any()),
+  }).index("by_owner_id", ["ownerId"]),
 });
