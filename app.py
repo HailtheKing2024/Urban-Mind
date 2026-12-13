@@ -421,7 +421,7 @@ def _landing_page(*, authenticated: bool, providers: dict[str, Mapping] | None =
         </section>
         """
     )
-    with st.container(horizontal=True, vertical_alignment="left", gap="medium"):
+    with st.container(horizontal=True, gap="medium"):
         if authenticated:
             if st.button(
                 "Start planning",
