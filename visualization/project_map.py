@@ -5,36 +5,59 @@ import math
 import folium
 import osmnx as ox
 from folium.plugins import Draw
+from shapely.affinity import rotate
 from shapely.geometry import LineString, Point, box, mapping, shape
 
 from design.map_editor import boundary_geojson
 
 
-def _conceptual_grid(boundary: dict, variant: str) -> dict:
+def _conceptual_grid(boundary: dict, variant: str, layout: dict | None = None) -> dict:
     geometry = shape(boundary["geometry"])
     minx, miny, maxx, maxy = geometry.bounds
     center_lat = (miny + maxy) / 2
 
-    spacing_m = 140 if "Compact" in variant else 220 if "Green" in variant else 180
+    spacing_m = float((layout or {}).get("block_spacing_m", 140 if "Compact" in variant else 220 if "Green" in variant else 180))
     lat_step = spacing_m / 111_320
     lon_step = spacing_m / (111_320 * max(0.1, math.cos(math.radians(center_lat))))
 
-    lat = miny - lat_step
+    lat = miny - 2 * lat_step
     lines = []
-    while lat <= maxy + lat_step:
-        line = geometry.intersection(LineString([(minx - lon_step, lat), (maxx + lon_step, lat)]))
+    while lat <= maxy + 2 * lat_step:
+        line = LineString([(minx - 2 * lon_step, lat), (maxx + 2 * lon_step, lat)])
         if not line.is_empty:
-            lines.append({"type": "Feature", "properties": {}, "geometry": mapping(line)})
+            lines.append({"type": "Feature", "properties": {"road_type": "proposed grid street"}, "geometry": mapping(line)})
         lat += lat_step
 
-    lon = minx - lon_step
-    while lon <= maxx + lon_step:
-        line = geometry.intersection(LineString([(lon, miny - lat_step), (lon, maxy + lat_step)]))
+    lon = minx - 2 * lon_step
+    while lon <= maxx + 2 * lon_step:
+        line = LineString([(lon, miny - 2 * lat_step), (lon, maxy + 2 * lat_step)])
         if not line.is_empty:
-            lines.append({"type": "Feature", "properties": {}, "geometry": mapping(line)})
+            lines.append({"type": "Feature", "properties": {"road_type": "proposed grid street"}, "geometry": mapping(line)})
         lon += lon_step
 
+    rotation = float((layout or {}).get("grid_rotation_deg", 0))
+    if rotation:
+        center = geometry.centroid
+        lines = [
+            {"type": "Feature", "properties": item["properties"],
+             "geometry": mapping(rotate(shape(item["geometry"]), rotation, origin=(center.x, center.y)))}
+            for item in lines
+        ]
     return {"type": "FeatureCollection", "features": lines}
+
+
+def _point_in_layout_zone(rn: float, cn: float, zone: str) -> bool:
+    if zone == "north":
+        return rn < 0.33
+    if zone == "south":
+        return rn > 0.67
+    if zone == "east":
+        return cn > 0.67
+    if zone == "west":
+        return cn < 0.33
+    if zone == "center":
+        return 0.33 <= rn <= 0.67 and 0.33 <= cn <= 0.67
+    return False
 
 
 def _building_footprints(boundary: dict, design: dict) -> dict:
@@ -42,7 +65,8 @@ def _building_footprints(boundary: dict, design: dict) -> dict:
     geometry = shape(boundary["geometry"])
     minx, miny, maxx, maxy = geometry.bounds
     center_lat = (miny + maxy) / 2
-    spacing_m = 140 if "Compact" in design.get("name", "") else 220 if "Green" in design.get("name", "") else 180
+    layout = design.get("layout") or {}
+    spacing_m = float(layout.get("block_spacing_m", 140 if "Compact" in design.get("name", "") else 220 if "Green" in design.get("name", "") else 180))
     lat_step = spacing_m / 111_320
     lon_step = spacing_m / (111_320 * max(0.1, math.cos(math.radians(center_lat))))
     housing_types = design.get("requirements", {}).get("housing_types", []) or ["Homes"]
@@ -62,17 +86,18 @@ def _building_footprints(boundary: dict, design: dict) -> dict:
             if not block.is_empty and block.area > 0:
                 rn = (lat - miny) / max(lat_step, maxy - miny)
                 cn = (lon - minx) / max(lon_step, maxx - minx)
-                if cn < 0.16:
+                zones = layout.get("zones") or {}
+                if _point_in_layout_zone(rn, cn, zones.get("commercial", "south")):
                     use = "Commercial"
                     color = "#d97706"
                     depth = 0.55
                     count = 2
-                elif abs(rn - 0.5) < 0.16 and abs(cn - 0.5) < 0.18:
+                elif _point_in_layout_zone(rn, cn, zones.get("civic", "center")):
                     use = "School / civic"
                     color = "#dc2626"
                     depth = 0.7
                     count = 1
-                elif (row + col * 2) % 7 == 0:
+                elif _point_in_layout_zone(rn, cn, zones.get("green", "east")) or (row + col * 2) % 11 == 0:
                     use = "Park / green space"
                     color = "#16a34a"
                     depth = 0
@@ -274,6 +299,19 @@ def project_map(graph, features: dict | None = None, boundary: dict | None = Non
                     labels=True,
                 ),
             ).add_to(fmap)
+            building_markers = folium.FeatureGroup(name="Building markers", show=True)
+            for feature in features["building_footprints"][:300]:
+                try:
+                    point = shape(feature["geometry"]).representative_point()
+                    folium.CircleMarker(
+                        [point.y, point.x], radius=2.7,
+                        color="#fffaf2", weight=1,
+                        fill=True, fill_color="#7d7180", fill_opacity=0.95,
+                        tooltip=feature["properties"].get("name") or "Mapped building / house",
+                    ).add_to(building_markers)
+                except Exception:
+                    continue
+            building_markers.add_to(fmap)
         if features.get("green_areas"):
             folium.GeoJson(
                 {"type": "FeatureCollection", "features": features["green_areas"]},
@@ -314,7 +352,15 @@ def project_map(graph, features: dict | None = None, boundary: dict | None = Non
                     ).add_to(fmap)
     if geojson and boundary is not None:
         bounds = shape(boundary["geometry"]).bounds
-        fmap.fit_bounds([[bounds[1], bounds[0]], [bounds[3], bounds[2]]])
+        west, south, east, north = bounds
+        if graph is not None and graph.number_of_nodes():
+            xs = [float(data["x"]) for _, data in graph.nodes(data=True)]
+            ys = [float(data["y"]) for _, data in graph.nodes(data=True)]
+            west = min(west, min(xs))
+            east = max(east, max(xs))
+            south = min(south, min(ys))
+            north = max(north, max(ys))
+        fmap.fit_bounds([[south, west], [north, east]], padding=(24, 24))
         if conceptual_layout:
             buildings = _building_footprints(boundary, conceptual_layout)
             building_layer = folium.GeoJson(
@@ -337,7 +383,7 @@ def project_map(graph, features: dict | None = None, boundary: dict | None = Non
                        style_function=lambda _: {"color": "#ea580c", "weight": 3,
                                                   "fillColor": "#f59e0b", "fillOpacity": 0.08}).add_to(fmap)
         if conceptual_grid:
-            roads = _conceptual_grid(boundary, conceptual_grid)
+            roads = _conceptual_grid(boundary, conceptual_grid, conceptual_layout)
             folium.GeoJson(roads, name="Proposed street casing",
                            style_function=lambda _: {"color": "#e5e7eb", "weight": 8, "opacity": 1.0}).add_to(fmap)
             folium.GeoJson(roads, name="Proposed street centerlines",
@@ -346,7 +392,8 @@ def project_map(graph, features: dict | None = None, boundary: dict | None = Non
             geometry = shape(boundary["geometry"])
             minx, miny, maxx, maxy = geometry.bounds
             center_lat = (miny + maxy) / 2
-            spacing_m = 140 if "Compact" in conceptual_grid else 220 if "Green" in conceptual_grid else 180
+            layout = (conceptual_layout or {}).get("layout") or {}
+            spacing_m = float(layout.get("block_spacing_m", 140 if "Compact" in conceptual_grid else 220 if "Green" in conceptual_grid else 180))
             lat_step = spacing_m / 111_320
             lon_step = spacing_m / (111_320 * max(0.1, math.cos(math.radians(center_lat))))
             lat = miny
@@ -354,7 +401,11 @@ def project_map(graph, features: dict | None = None, boundary: dict | None = Non
                 lon = minx
                 while lon <= maxx:
                     if geometry.covers(Point(lon, lat)):
-                        folium.CircleMarker([lat, lon], radius=3, color="#f8fafc",
+                        point = Point(lon, lat)
+                        rotation = float(layout.get("grid_rotation_deg", 0))
+                        if rotation:
+                            point = rotate(point, rotation, origin=(geometry.centroid.x, geometry.centroid.y))
+                        folium.CircleMarker([point.y, point.x], radius=3, color="#f8fafc",
                                             fill=True, fill_color="#475569", fill_opacity=1,
                                             tooltip="New street intersection").add_to(fmap)
                     lon += lon_step

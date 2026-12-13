@@ -122,6 +122,30 @@ class PlanningSystemTests(unittest.TestCase):
         self.assertIn("Proposed road additions", rendered)
         self.assertIn("Proposed road centerlines", rendered)
 
+    def test_project_map_renders_ai_spatial_layout(self):
+        boundary = validate_boundary({
+            "type": "Polygon",
+            "coordinates": [[[-122.274, 37.869], [-122.270, 37.869],
+                             [-122.270, 37.873], [-122.274, 37.873], [-122.274, 37.869]]],
+        })
+        design = {
+            "id": "ai-layout-test",
+            "name": "AI grid",
+            "layout": {
+                "grid_rotation_deg": 12,
+                "block_spacing_m": 120,
+                "street_width_m": 18,
+                "main_street_interval": 3,
+                "entrance_side": "south",
+                "zones": {"residential": "center", "civic": "north", "commercial": "south", "green": "east"},
+            },
+            "requirements": {"housing_types": ["Apartments", "Townhomes"]},
+        }
+        rendered = project_map(None, boundary=boundary, conceptual_grid="AI grid",
+                               conceptual_layout=design).get_root().render()
+        self.assertIn("Proposed street centerlines", rendered)
+        self.assertIn("Proposed development - planning layer", rendered)
+
     def test_cost_scenarios_and_editable_assumptions(self):
         cost = estimate_design_cost({"road_km": 1, "sidewalk_km": 1}, default_unit_overrides(), 1.0)
         self.assertLess(cost["scenarios"]["low"]["total_usd"], cost["expected_total_usd"])

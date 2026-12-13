@@ -49,7 +49,7 @@ st.set_page_config(
 MODEL_OPTIONS = {
     "Nemotron 3.5 Bolt E4B": "nvidia/nemotron-3.5-bolt-e4b",
     "Kimi K3.1 Pro": "moonshotai/kimi-k3.1-pro",
-    "Minimax M3.1 Flash": "minimaxai/minimax-m3.1-flash",
+"Minimax M3.1 Flash": "minimaxai/minimax-m3.1-flash",
 }
 OBJECTIVE_LABELS = {
     "traffic": "Traffic and connectivity", "walking": "Walking access", "cycling": "Cycling access",
@@ -143,6 +143,17 @@ def _fetch_graph(project):
         graph = load_drive_network(project["location"], int(project["area_width_m"]))
     st.session_state[_graph_key(project)] = graph
     return graph
+
+
+def _ensure_graph(project):
+    graph = _get_graph(project)
+    if graph is not None:
+        return graph
+    try:
+        return _fetch_graph(project)
+    except Exception as exc:
+        st.caption(f"Real-network context could not be loaded: {exc}")
+        return None
 
 
 def _update_project(project, **fields):
@@ -910,7 +921,7 @@ def _design_studio(project):
     st.write(chosen.get("rationale", ""))
     if is_community:
         st.subheader("Final community layout")
-        graph = _get_graph(project)
+        graph = _ensure_graph(project)
         features = (project.get("analysis") or {}).get("features")
         st_folium(project_map(graph, features, project.get("site_boundary"),
                               conceptual_grid=chosen["name"], conceptual_layout=chosen,
@@ -1138,7 +1149,7 @@ def _ai_page(project, model):
             st.caption(f"Expected planning cost: {_money(design['cost']['expected_total_usd'])} · model scope: quantities and cost assumptions")
             if project["project_type"] == "New community" and project.get("site_boundary"):
                 st.subheader("Street and land-use plan")
-                graph = _get_graph(project)
+                graph = _ensure_graph(project)
                 features = (project.get("analysis") or {}).get("features")
                 st_folium(project_map(graph, features, project.get("site_boundary"),
                                       conceptual_grid=design["name"], conceptual_layout=design,

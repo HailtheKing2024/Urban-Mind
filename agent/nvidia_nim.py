@@ -7,7 +7,7 @@ import math
 
 import requests
 
-DEFAULT_MODEL = "nvidia/nemotron-3.5-lightning-30b-a3b"
+DEFAULT_MODEL = "minimaxai/minimax-m3.1-flash"
 DEFAULT_BASE_URL = "https://integrate.api.nvidia.com/v1"
 
 
@@ -187,10 +187,17 @@ def generate_design_proposals(*, model: str, candidates: list[dict], objectives:
                         "expected_cost_usd": round(float((item.get("cost") or {}).get("expected_total_usd", 0)))}
                        for item in candidates]
     prompt = ("Create two or three distinct early-stage urban-planning alternatives by varying only the supplied "
-              "quantity keys within the supplied maximums. Each output must cite a source_id from the candidate list. "
-              "Do not claim measured traffic, safety, health, emissions, environmental, or ridership effects. "
+              "quantity keys within supplied maximums and add a bounded spatial layout. Each output must cite a "
+              "source_id from the candidate list. Do not claim measured traffic, safety, health, emissions, "
+              "environmental, or ridership effects. The layout must describe a complete connected community grid: "
+              "main_street_interval means blocks between arterials (2-6), block_spacing_m is 90-260, "
+              "street_width_m is 12-24, grid_rotation_deg is -45 to 45, entrance_side is north/south/east/west, "
+              "and zones maps residential/civic/commercial/green to north/south/east/west/center. "
               "Return only JSON: {\"designs\":[{\"source_id\":\"candidate id\",\"name\":\"short name\","
-              "\"rationale\":\"short explanation\",\"quantities\":{\"known_key\":0}}]}.\n"
+              "\"rationale\":\"short explanation\",\"quantities\":{\"known_key\":0},"
+              "\"layout\":{\"grid_rotation_deg\":0,\"block_spacing_m\":180,\"street_width_m\":18,"
+              "\"main_street_interval\":3,\"entrance_side\":\"south\","
+              "\"zones\":{\"residential\":\"center\",\"civic\":\"north\",\"commercial\":\"south\",\"green\":\"east\"}}}]}.\n"
               f"Project type: {project_type}; objectives: {objectives}; budget USD: {budget_usd:.0f}.\n"
               f"Quantity upper bounds: {quantity_caps}\nCandidates: {safe_candidates}")
     base_url = os.getenv("NVIDIA_NIM_BASE_URL", DEFAULT_BASE_URL).rstrip("/")
@@ -229,9 +236,52 @@ def generate_design_proposals(*, model: str, candidates: list[dict], objectives:
                 clean_quantities[quantity] = number
             name = str(item.get("name", "AI planning alternative")).strip()[:80] or "AI planning alternative"
             rationale = str(item.get("rationale", "Alternative assembled from the supplied planning quantities."))[:800]
+            layout = item.get("layout")
+            if not isinstance(layout, dict):
+                raise ValueError("A generated design is missing its spatial layout.")
+            try:
+                rotation = float(layout.get("grid_rotation_deg", 0))
+                block_spacing = float(layout.get("block_spacing_m", 180))
+                street_width = float(layout.get("street_width_m", 18))
+                main_interval = int(layout.get("main_street_interval", 3))
+            except (TypeError, ValueError):
+                raise ValueError("A generated spatial layout has invalid numeric fields.")
+            if not math.isfinite(rotation) or not -45 <= rotation <= 45:
+                raise ValueError("The generated grid rotation is outside the local bounds.")
+            if not math.isfinite(block_spacing) or not 90 <= block_spacing <= 260:
+                raise ValueError("The generated block spacing is outside the local bounds.")
+            if not math.isfinite(street_width) or not 12 <= street_width <= 24:
+                raise ValueError("The generated street width is outside the local bounds.")
+            if main_interval not in range(2, 7):
+                raise ValueError("The generated main-street interval is outside the local bounds.")
+            entrance = str(layout.get("entrance_side", "south")).lower()
+            if entrance not in {"north", "south", "east", "west"}:
+                raise ValueError("The generated entrance side is unsupported.")
+            zones = layout.get("zones")
+            valid_zones = {"north", "south", "east", "west", "center"}
+            if not isinstance(zones, dict):
+                raise ValueError("A generated design is missing land-use zones.")
+            clean_zones = {}
+            for use in ("residential", "civic", "commercial", "green"):
+                zone = str(zones.get(use, "center")).lower()
+                if zone not in valid_zones:
+                    raise ValueError("The generated land-use zone is unsupported.")
+                clean_zones[use] = zone
+            source = next((item for item in candidates if str(item.get("id")) == source_id), {})
+            clean_layout = {
+                "grid_rotation_deg": rotation,
+                "block_spacing_m": block_spacing,
+                "street_width_m": street_width,
+                "main_street_interval": main_interval,
+                "entrance_side": entrance,
+                "zones": clean_zones,
+            }
             proposals.append({"id": f"nim-proposal-{index}-{source_id}", "name": name,
                               "kind": "ai_proposal", "source_candidate_id": source_id,
                               "rationale": rationale, "quantities": clean_quantities,
+                              "layout": clean_layout,
+                              "requirements": source.get("requirements"),
+                              "land_use": source.get("land_use"),
                               "ai_generated": True,
                               "assumptions": ["Generated by NVIDIA NIM from local alternatives and bounded quantity ranges.",
                                               "Review the suggested scope and cost assumptions before use."]})
