@@ -24,7 +24,7 @@ from projects.manager import create_project, load_project, update_project
 from reports.generator import report_json, report_markdown
 from simulation.comparison import compare_designs
 from simulation.simulator import simulate_design
-from visualization.project_map import project_map
+from visualization.project_map import _road_kind, project_map
 
 
 class FakeConvexClient:
@@ -201,6 +201,22 @@ class PlanningSystemTests(unittest.TestCase):
             with self.assertRaises(RuntimeError):
                 generate_design_proposals(model="test/model", candidates=candidates, objectives=[],
                                           project_type="City improvement", budget_usd=500000)
+
+    def test_project_map_styles_real_road_hierarchy_and_interchanges(self):
+        self.assertEqual(_road_kind("motorway"), "major")
+        self.assertEqual(_road_kind(["residential"]), "local")
+
+        graph = nx.MultiDiGraph(crs="EPSG:4326")
+        graph.add_node(1, x=-122.272, y=37.871)
+        graph.add_node(2, x=-122.271, y=37.871)
+        graph.add_node(3, x=-122.271, y=37.872)
+        graph.add_edge(1, 2, key=0, length=90, highway="motorway")
+        graph.add_edge(2, 3, key=0, length=110, highway="primary")
+
+        rendered = project_map(graph).get_root().render()
+        self.assertIn("Highways and major roads", rendered)
+        self.assertIn("Primary roads", rendered)
+        self.assertIn("Existing highway interchanges", rendered)
 
 
 if __name__ == "__main__":

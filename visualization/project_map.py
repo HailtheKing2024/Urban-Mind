@@ -114,6 +114,22 @@ def _building_footprints(boundary: dict, design: dict) -> dict:
     return {"type": "FeatureCollection", "features": features}
 
 
+def _road_kind(value) -> str:
+    """Normalize OSM highway tags for map styling."""
+    if isinstance(value, list):
+        value = value[0] if value else ""
+    value = str(value or "")
+    if value in {"motorway", "motorway_link", "trunk", "trunk_link"}:
+        return "major"
+    if value in {"primary", "primary_link", "secondary", "secondary_link"}:
+        return "primary"
+    if value in {"tertiary", "tertiary_link"}:
+        return "secondary"
+    if value in {"residential", "living_street", "unclassified", "service"}:
+        return "local"
+    return "path"
+
+
 def _network_connections(boundary: dict, graph) -> dict:
     """Join boundary entrances to the nearest mapped road nodes."""
     if graph is None or not graph.number_of_nodes():
@@ -163,8 +179,37 @@ def project_map(graph, features: dict | None = None, boundary: dict | None = Non
                       tiles="OpenStreetMap", prefer_canvas=True)
     if graph is not None:
         edges = ox.graph_to_gdfs(graph, nodes=False, edges=True)
-        folium.GeoJson(edges[["geometry"]].to_json(), name="Existing streets",
-                       style_function=lambda _: {"color": "#546878", "weight": 3.5, "opacity": 0.9}).add_to(fmap)
+        if "highway" in edges.columns:
+            kinds = edges["highway"].apply(_road_kind)
+        else:
+            kinds = ["local"] * len(edges)
+
+        road_styles = {
+            "major": ("Highways and major roads", "#6d4d32", "#f5e7cf", 7.5),
+            "primary": ("Primary roads", "#56616d", "#f6f1df", 5.2),
+            "secondary": ("Secondary roads", "#69737b", "#ede8d9", 4.0),
+            "local": ("Local streets", "#737b82", "#f7f5ed", 2.8),
+            "path": ("Paths and access roads", "#7a8790", "#dce4dc", 1.8),
+        }
+        for kind, (name, casing, fill, weight) in road_styles.items():
+            subset = edges[kinds == kind] if hasattr(kinds, "__getitem__") and hasattr(kinds, "index") else edges.iloc[[]]
+            if len(subset) == 0:
+                continue
+            folium.GeoJson(
+                subset[["geometry"]].to_json(),
+                name=f"{name} casing",
+                style_function=lambda _, c=casing, w=weight: {
+                    "color": c, "weight": w + 1.8, "opacity": 0.96,
+                },
+            ).add_to(fmap)
+            folium.GeoJson(
+                subset[["geometry"]].to_json(),
+                name=name,
+                style_function=lambda _, f=fill, w=weight: {
+                    "color": f, "weight": w, "opacity": 1.0,
+                },
+            ).add_to(fmap)
+
         node_features = {
             "type": "FeatureCollection",
             "features": [
@@ -173,14 +218,33 @@ def project_map(graph, features: dict | None = None, boundary: dict | None = Non
                     "properties": {},
                     "geometry": {"type": "Point", "coordinates": [data["x"], data["y"]]},
                 }
-                for _, data in list(graph.nodes(data=True))[:500]
+                for _, data in list(graph.nodes(data=True))[:1500]
             ],
         }
         folium.GeoJson(
             node_features,
             name="Existing intersections",
-            marker=folium.CircleMarker(radius=2.2, color="#f7f3ea", fill=True, fill_color="#20352b", fill_opacity=0.9),
+            marker=folium.CircleMarker(radius=2.1, color="#fffdf7", fill=True, fill_color="#2f3f46", fill_opacity=0.9),
         ).add_to(fmap)
+
+        interchange_features = []
+        for node_id, data in graph.nodes(data=True):
+            incident_kinds = set()
+            for u, v, edge_data in graph.edges(node_id, data=True):
+                incident_kinds.add(_road_kind(edge_data.get("highway")))
+            if "major" in incident_kinds and len(incident_kinds) > 1:
+                interchange_features.append({
+                    "type": "Feature",
+                    "properties": {"name": "Major-road junction"},
+                    "geometry": {"type": "Point", "coordinates": [data["x"], data["y"]]},
+                })
+        if interchange_features:
+            folium.GeoJson(
+                {"type": "FeatureCollection", "features": interchange_features},
+                name="Existing highway interchanges",
+                marker=folium.CircleMarker(radius=5, color="#fffaf0", fill=True, fill_color="#8b5e34", fill_opacity=1),
+                tooltip=folium.GeoJsonTooltip(fields=["name"], aliases=["Junction"]),
+            ).add_to(fmap)
     if features:
         colors = {"building": "#75889b", "transit": "#0f766e", "community": "#bd6b3c", "green": "#458560"}
         groups = {}
@@ -197,7 +261,7 @@ def project_map(graph, features: dict | None = None, boundary: dict | None = Non
         if features.get("building_footprints"):
             folium.GeoJson(
                 {"type": "FeatureCollection", "features": features["building_footprints"]},
-                name="Existing buildings",
+                name="Existing buildings and houses",
                 style_function=lambda feature: {
                     "color": "#574f48",
                     "weight": 0.7,

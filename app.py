@@ -48,7 +48,7 @@ st.set_page_config(
 
 MODEL_OPTIONS = {
     "Nemotron 3.5 Bolt E4B": "nvidia/nemotron-3.5-bolt-e4b",
-    "Nemotron 3 Nano 30B": "nvidia/nemotron-3-nano-30b-a3b",
+    "Kimi K3.1 Pro": "moonshotai/kimi-k3.1-pro",
     "Minimax M3.1 Flash": "minimaxai/minimax-m3.1-flash",
 }
 OBJECTIVE_LABELS = {
@@ -421,7 +421,7 @@ def _landing_page(*, authenticated: bool, providers: dict[str, Mapping] | None =
         </section>
         """
     )
-    with st.container(horizontal=True, horizontal_alignment="left", gap="medium"):
+    with st.container(horizontal=True, vertical_alignment="left", gap="medium"):
         if authenticated:
             if st.button(
                 "Start planning",
@@ -693,6 +693,14 @@ def _city_explorer(project):
                 st.success(f"Loaded {graph.number_of_nodes():,} intersections and {graph.number_of_edges():,} directed links.")
             except Exception as exc:
                 st.error(str(exc), icon=":material/cloud_off:")
+        if not ((project.get("analysis") or {}).get("features_loaded")):
+            if st.button("Load buildings & map assets", width="stretch"):
+                try:
+                    project = _load_city_assets(project, include_buildings=True)
+                    st.success("Loaded mapped buildings, green areas, trails, and civic facilities.")
+                    st.rerun()
+                except Exception as exc:
+                    st.error(f"Could not load supporting map assets: {exc}", icon=":material/cloud_off:")
     if graph is None:
         st.info("Load the map to explore the project area. The compact area is the fastest first import.")
         return
@@ -828,7 +836,7 @@ def _analysis_page(project):
         path_cols[1].metric("Mapped cycleway length", f"{access.get('mapped_cycleway_km', 0):.1f} km")
         path_cols[2].metric("Footway length", f"{access.get('mapped_footway_km', 0):.1f} km")
         path_cols[3].metric("Trail and path features", f"{access.get('trail_feature_count', 0):,}")
-    st.caption(current.get("coverage_note", "Mapped features only; missing OSM tags do not prove infrastructure is absent."))
+    st.caption(current.get("coverage_note", "Mapped features only; missing tags do not prove infrastructure is absent."))
     if not current.get("features_loaded"):
         st.info("Optional city-asset data has not been loaded yet. Use **Load mapped city assets** if you need facility, transit, building, or park counts.")
     elif not feature_data.get("building_footprints_included"):
@@ -1110,7 +1118,7 @@ def _ai_page(project, model):
     if not designs:
         st.info("Generate alternatives in Design Studio first. UrbanMind can generate local options without an API key.")
         return
-    st.write("UrbanMind creates three local alternatives from project goals and mapped quantities. NVIDIA NIM can generate bounded variations, rank the options, and explain its recommendation.")
+    st.write("UrbanMind creates three local alternatives from project goals and mapped quantities. An AI can generate bounded variations, rank the options, and explain its recommendation.")
     prepared = []
     for design in designs:
         item = dict(design)
@@ -1139,9 +1147,9 @@ def _ai_page(project, model):
                           key=f"ai_layout_{project['id']}_{design['id']}")
                 st.caption("Blue: townhomes · purple: apartments · green: detached homes and parks · gold: commercial · red: civic/school. Conceptual only, not surveyed parcels or an engineered street plan.")
     has_key = bool(api_key())
-    st.caption(f"Selected model: `{model or 'choose a model'}`. NIM requests send project type, objective labels, budget, alternative quantities, and costs; they exclude the project name, location, and drawn geometry.")
+    st.caption(f"Selected model: `{model or 'choose a model'}`. AI requests send project type, objective labels, budget, alternative quantities, and costs; they exclude the project name, location, and drawn geometry.")
     if not has_key:
-        st.info("NVIDIA NIM is optional. Add NVIDIA_API_KEY to `.streamlit/secrets.toml` or your environment to enable model review.")
+        st.info("An AI is optional. Add NVIDIA_API_KEY to `.streamlit/secrets.toml` or your environment to enable AI review.")
     if st.button("Generate bounded AI alternatives", disabled=not has_key or not model, type="primary"):
         try:
             local_candidates = [item for item in prepared if item.get("kind") != "ai_proposal"]
@@ -1156,7 +1164,7 @@ def _ai_page(project, model):
             st.rerun()
         except (RuntimeError, ValueError) as exc:
             st.error(str(exc))
-    if st.button("Ask selected NVIDIA model to rank these plans", disabled=not has_key or not model, type="primary"):
+    if st.button("Ask selected AI model to rank these plans", disabled=not has_key or not model, type="primary"):
         try:
             with st.spinner(f"Asking {model} to review the alternatives…"):
                 review = rank_designs(model=model, designs=prepared, objectives=project.get("objectives", []))
@@ -1168,7 +1176,7 @@ def _ai_page(project, model):
             st.error(str(exc))
     review = (project.get("optimization") or {}).get("ai_review")
     if review:
-        st.subheader(f"NVIDIA NIM review · {review.get('model', '')}")
+        st.subheader(f"AI review · {review.get('model', '')}")
         order = {item["id"]: item["name"] for item in designs}
         for index, design_id in enumerate(review.get("ranked_ids", []), 1):
             st.markdown(f"**{index}. {order.get(design_id, design_id)}**")
