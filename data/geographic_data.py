@@ -4,6 +4,8 @@ import re
 
 import osmnx as ox
 
+from data.google_client import google_engine_enabled
+
 from design.map_editor import validate_boundary
 
 _PAIR = re.compile(r"^\s*([+-]?\d+(?:\.\d+)?)\s*[,;\s]\s*([+-]?\d+(?:\.\d+)?)\s*$")
@@ -25,6 +27,9 @@ def resolve_location(value: str) -> tuple[float, float]:
     coordinates = parse_coordinates(value)
     if coordinates is not None:
         return coordinates
+    if google_engine_enabled():
+        from data.google_geocode import geocode_google
+        return geocode_google(value.strip())
     return ox.geocode(str(value).strip())
 
 

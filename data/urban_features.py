@@ -1,10 +1,12 @@
-"""Cached supporting OSM feature layers for buildings and public facilities."""
+"""City-asset feature layers: fast Google Places lookup, optional OSM detail."""
 
 import osmnx as ox
 import streamlit as st
 from pyproj import Geod
 from shapely.geometry import mapping
 from data.geographic_data import resolve_location
+from data.google_client import google_engine_enabled
+from data.google_places import load_google_features
 
 _GEOD = Geod(ellps="WGS84")
 _LANDUSES = ["grass", "forest", "meadow", "recreation_ground"]
@@ -117,10 +119,20 @@ def summarize_feature_frame(frame, include_buildings: bool = False) -> dict:
 
 @st.cache_data(show_spinner=False, ttl="24h", max_entries=12)
 def load_supporting_features(place: str, area_width_m: int, include_buildings: bool = False) -> dict:
-    """Fetch one compact, tagged feature query and return JSON-safe summaries."""
+    """Load fast Google public facilities, with optional OSM detail."""
+    if google_engine_enabled() and not include_buildings:
+        features = load_google_features(place, area_width_m)
+        features["engine"] = "google_places"
+        features["detailed_osm_available"] = True
+        return features
+
+    """Fetch OSM tags for the optional detailed and fallback paths."""
     center = resolve_location(place)
     tags: dict[str, bool | str | list[str]] = {**_TAGS}
     if include_buildings:
         tags["building"] = True
     frame = ox.features_from_point(center, tags=tags, dist=area_width_m / 2**0.5)
-    return summarize_feature_frame(frame, include_buildings)
+    features = summarize_feature_frame(frame, include_buildings)
+    features["engine"] = "osm"
+    features["detailed_osm_available"] = True
+    return features
