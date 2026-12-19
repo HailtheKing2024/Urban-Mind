@@ -255,7 +255,9 @@ def project_map(graph, features: dict | None = None, boundary: dict | None = Non
         interchange_features = []
         for node_id, data in graph.nodes(data=True):
             incident_kinds = set()
-            for u, v, edge_data in graph.edges(node_id, data=True):
+            for u, v, edge_data in list(graph.in_edges(node_id, data=True)):
+                incident_kinds.add(_road_kind(edge_data.get("highway")))
+            for u, v, edge_data in list(graph.out_edges(node_id, data=True)):
                 incident_kinds.add(_road_kind(edge_data.get("highway")))
             if "major" in incident_kinds and len(incident_kinds) > 1:
                 interchange_features.append({

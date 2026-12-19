@@ -238,7 +238,7 @@ def generate_design_proposals(*, model: str, candidates: list[dict], objectives:
             rationale = str(item.get("rationale", "Alternative assembled from the supplied planning quantities."))[:800]
             layout = item.get("layout")
             if not isinstance(layout, dict):
-                raise ValueError("A generated design is missing its spatial layout.")
+                layout = {}
             try:
                 rotation = float(layout.get("grid_rotation_deg", 0))
                 block_spacing = float(layout.get("block_spacing_m", 180))
@@ -260,7 +260,12 @@ def generate_design_proposals(*, model: str, candidates: list[dict], objectives:
             zones = layout.get("zones")
             valid_zones = {"north", "south", "east", "west", "center"}
             if not isinstance(zones, dict):
-                raise ValueError("A generated design is missing land-use zones.")
+                zones = {
+                    "residential": "center",
+                    "civic": "north",
+                    "commercial": "south",
+                    "green": "east",
+                }
             clean_zones = {}
             for use in ("residential", "civic", "commercial", "green"):
                 zone = str(zones.get(use, "center")).lower()

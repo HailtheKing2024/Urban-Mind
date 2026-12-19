@@ -60,5 +60,20 @@ def calculate_route(graph, origin: tuple[float, float], destination: tuple[float
     prepared = prepare_travel_times(graph)
     start = _nearest_node(prepared, origin)
     end = _nearest_node(prepared, destination)
-    return _route_between(prepared, start, end)
+    route = _route_between(prepared, start, end)
+
+    from data.google_client import google_engine_enabled
+    if google_engine_enabled():
+        from data.google_routes import calculate_google_route
+        try:
+            google_route = calculate_google_route(origin, destination)
+            route["distance_m"] = google_route["distance_m"] or route["distance_m"]
+            route["seconds"] = google_route["seconds"] or route["seconds"]
+            route["polyline"] = google_route["polyline"]
+            route["engine"] = "google_routes"
+        except Exception:
+            route["engine"] = "osmnx"
+    else:
+        route["engine"] = "osmnx"
+    return route
 

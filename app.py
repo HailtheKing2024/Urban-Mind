@@ -39,6 +39,8 @@ from simulation.environment import estimate_emissions
 from simulation.simulator import simulate_design
 from visualization.maps import network_map
 from visualization.project_map import project_map
+from visualization.google_map import google_map
+from data.google_client import google_engine_enabled
 
 st.set_page_config(
     page_title="UrbanMind · Planning workspace",
@@ -156,6 +158,36 @@ def _ensure_graph(project):
         return None
 
 
+def _render_google_project_map(graph, features):
+    if not google_engine_enabled():
+        return False
+    center = None
+    if graph is not None and graph.number_of_nodes():
+        nodes = list(graph.nodes(data=True))
+        center = (
+            sum(float(data["y"]) for _, data in nodes) / len(nodes),
+            sum(float(data["x"]) for _, data in nodes) / len(nodes),
+        )
+    if center is None:
+        return False
+    feature_collection = {"type": "FeatureCollection", "features": []}
+    for item in (features or {}).get("items", [])[:250]:
+        lat = item.get("lat")
+        lon = item.get("lon")
+        if lat is None or lon is None:
+            continue
+        feature_collection["features"].append({
+            "type": "Feature",
+            "properties": {
+                "name": item.get("name", ""),
+                "fill": "#16a34a" if item.get("category") == "green" else "#2563eb",
+            },
+            "geometry": {"type": "Point", "coordinates": [lon, lat]},
+        })
+    google_map(center, zoom=15, height=460, geojson=feature_collection)
+    return True
+
+
 def _update_project(project, **fields):
     try:
         return update_project(project, **fields)
@@ -171,7 +203,7 @@ def _run_analysis(project, graph):
     needs = identify_needs(network, access, environment, supporting_features_available=False)
     project["analysis"] = {
         "created_at": datetime.now(timezone.utc).isoformat(timespec="seconds"),
-        "source": "OpenStreetMap via OSMnx", "network": network, "features": None,
+        "source": "Local OSM extract or OSMnx with Google geocoding", "network": network, "features": None,
         "features_loaded": False, "access": access, "environment": environment,
         "transit": summarize_transit(None),
         "traffic": summarize_traffic(), "needs": needs,
@@ -923,11 +955,12 @@ def _design_studio(project):
         st.subheader("Final community layout")
         graph = _ensure_graph(project)
         features = (project.get("analysis") or {}).get("features")
-        st_folium(project_map(graph, features, project.get("site_boundary"),
-                              conceptual_grid=chosen["name"], conceptual_layout=chosen,
-                              proposed_network=project.get("proposed_network")),
-                  height=460, width=1200, returned_objects=[],
-                  key=f"community_layout_{project['id']}_{chosen['id']}")
+        if not _render_google_project_map(graph, features):
+            st_folium(project_map(graph, features, project.get("site_boundary"),
+                                  conceptual_grid=chosen["name"], conceptual_layout=chosen,
+                                  proposed_network=project.get("proposed_network")),
+                      height=460, width=1200, returned_objects=[],
+                      key=f"community_layout_{project['id']}_{chosen['id']}")
         st.caption("Conceptual street grid generated within the saved boundary. It is a planning visualization, not a surveyed or engineered road layout.")
     quantity_rows = [{"quantity": key, "infrastructure": COST_ITEMS.get(key, {}).get("label", key),
                       "unit": COST_ITEMS.get(key, {}).get("unit", ""), "amount": float(value)}
@@ -1151,11 +1184,12 @@ def _ai_page(project, model):
                 st.subheader("Street and land-use plan")
                 graph = _ensure_graph(project)
                 features = (project.get("analysis") or {}).get("features")
-                st_folium(project_map(graph, features, project.get("site_boundary"),
-                                      conceptual_grid=design["name"], conceptual_layout=design,
-                                      proposed_network=project.get("proposed_network")),
-                          height=380, width=1200, returned_objects=[],
-                          key=f"ai_layout_{project['id']}_{design['id']}")
+                if not _render_google_project_map(graph, features):
+                    st_folium(project_map(graph, features, project.get("site_boundary"),
+                                          conceptual_grid=design["name"], conceptual_layout=design,
+                                          proposed_network=project.get("proposed_network")),
+                              height=380, width=1200, returned_objects=[],
+                              key=f"ai_layout_{project['id']}_{design['id']}")
                 st.caption("Blue: townhomes · purple: apartments · green: detached homes and parks · gold: commercial · red: civic/school. Conceptual only, not surveyed parcels or an engineered street plan.")
     has_key = bool(api_key())
     st.caption(f"Selected model: `{model or 'choose a model'}`. AI requests send project type, objective labels, budget, alternative quantities, and costs; they exclude the project name, location, and drawn geometry.")
