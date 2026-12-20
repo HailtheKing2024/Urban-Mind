@@ -51,3 +51,17 @@ def analyze_network(graph) -> dict:
         "weak_component_count": weak_components,
         "road_class_km": class_km,
     }
+
+
+def merge_google_visual_infrastructure(network: dict, visual: dict) -> dict:
+    """Merge probabilistic Google visual evidence without erasing OSM tag evidence."""
+    merged = dict(network)
+    merged["google_visual_infrastructure"] = dict(visual)
+    if visual.get("available"):
+        merged["google_sidewalk_visual_coverage_pct"] = float(
+            visual.get("sidewalk_visual_coverage_pct", 0)
+        )
+        merged["google_bicycle_visual_coverage_pct"] = float(
+            visual.get("bicycle_visual_coverage_pct", 0)
+        )
+    return merged

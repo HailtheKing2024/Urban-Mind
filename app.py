@@ -6,6 +6,7 @@ import time
 
 import networkx as nx
 import pandas as pd
+import requests
 import streamlit as st
 from streamlit_folium import st_folium
 
@@ -14,6 +15,8 @@ from agent.optimizer import optimize_designs
 from analysis.accessibility import summarize_features
 from analysis.environment import summarize_environment
 from analysis.network_analysis import analyze_network
+from analysis.network_analysis import merge_google_visual_infrastructure
+from data.google_infrastructure import inspect_graph_infrastructure
 from analysis.traffic_estimation import summarize_traffic
 from analysis.traffic_prediction import predict_future_traffic, summarize_traffic_csv
 from analysis.urban_problems import identify_needs
@@ -939,12 +942,18 @@ def _analysis_page(project):
     else:
         st.write("Start with fast street-network measures. Public facilities, transit stops, building footprints, and green-space features load separately from OSM.")
     current = project.get("analysis") or {}
-    col_a, col_b = st.columns([1, 1])
+    col_a, col_b, col_c = st.columns([1, 1, 1])
     with col_a:
         btn_label = "Refresh street analysis" if current.get("network") else "Analyze street network"
         run_streets = st.button(btn_label, type="primary", width="stretch")
     with col_b:
         load_assets = st.button("Load mapped city assets · slower", width="stretch")
+    with col_c:
+        google_visual = st.button(
+            "Check sidewalks & bicycles with Google",
+            width="stretch",
+            disabled=not google_engine_enabled(),
+        )
     include_buildings = st.checkbox("Include all building footprints (largest query)", value=True,
                                     key=f"include_buildings_{project['id']}")
     if run_streets:
@@ -970,6 +979,37 @@ def _analysis_page(project):
             st.rerun()
         except Exception as exc:
             st.error(f"The supporting-feature query failed: {exc}")
+    if google_visual:
+        try:
+            graph = _get_graph(project)
+            if graph is None:
+                graph = _fetch_graph(project)
+            with st.status("Inspecting Google Street View samples…", expanded=True) as status:
+                status.write("Fetching bounded road imagery and classifying visible sidewalk/bicycle evidence.")
+                visual = inspect_graph_infrastructure(graph, limit=12)
+                analysis = dict(project.get("analysis") or {})
+                network = merge_google_visual_infrastructure(
+                    analyze_network(graph),
+                    visual,
+                )
+                analysis["network"] = network
+                access = summarize_features(analysis.get("features") or {})
+                environment = summarize_environment(analysis.get("features") or {})
+                analysis["needs"] = identify_needs(
+                    network,
+                    access,
+                    environment,
+                    supporting_features_available=bool(analysis.get("features_loaded")),
+                )
+                analysis["coverage_note"] = (
+                    "Street and tag evidence is OSM-based. "
+                    "Sidewalk and bicycle observations are probabilistic Google Street View/Cloud Vision samples."
+                )
+                project = _update_project(project, analysis=analysis)
+                status.update(label="Google visual infrastructure check saved", state="complete", expanded=False)
+            st.rerun()
+        except (RuntimeError, ValueError, requests.exceptions.RequestException) as exc:
+            st.error(f"Google visual infrastructure check failed: {exc}")
     current = project.get("analysis") or {}
     if not current.get("network"):
         st.info("Run the street analysis to populate project evidence and candidate needs.")
@@ -982,6 +1022,21 @@ def _analysis_page(project):
     col2.metric("Mapped road length", f"{network.get('road_km_estimate', 0):.1f} km", border=True)
     col3.metric("Public-transport stops", f"{access.get('transit_stop_count', 0):,}", border=True)
     col4.metric("Mapped green space", f"{env.get('mapped_green_area_ha', 0):.1f} ha", border=True)
+    visual = network.get("google_visual_infrastructure")
+    if visual:
+        st.subheader("Google visual sidewalk and bicycle screening")
+        visual_cols = st.columns(4)
+        visual_cols[0].metric("Roads sampled", f"{visual.get('sample_count', 0):,}", border=True)
+        visual_cols[1].metric("Imagery inspected", f"{visual.get('inspected_count', 0):,}", border=True)
+        visual_cols[2].metric("Likely sidewalk coverage", f"{visual.get('sidewalk_visual_coverage_pct', 0):.0f}%", border=True)
+        visual_cols[3].metric("Likely bicycle coverage", f"{visual.get('bicycle_visual_coverage_pct', 0):.0f}%", border=True)
+        st.caption(
+            f"{visual.get('source', 'Google visual evidence')}. "
+            f"{visual.get('no_imagery_count', 0)} of {visual.get('sample_count', 0)} samples had no usable Street View imagery."
+        )
+        with st.expander("Visual check limitations"):
+            for limitation in visual.get("limitations", []):
+                st.write(f"- {limitation}")
     st.subheader("Potential needs and opportunities")
     for item in current.get("needs", []):
         with st.container(border=True):

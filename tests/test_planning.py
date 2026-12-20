@@ -11,7 +11,8 @@ from shapely.geometry import LineString, Point, Polygon
 
 from agent.nvidia_nim import generate_design_proposals, rank_designs
 from agent.optimizer import optimize_designs
-from analysis.network_analysis import analyze_network
+from analysis.network_analysis import analyze_network, merge_google_visual_infrastructure
+from data.google_infrastructure import _label_score
 from costs.estimator import estimate_design_cost
 from costs.unit_costs import default_unit_overrides
 from design.map_editor import validate_boundary
@@ -46,6 +47,36 @@ class FakeConvexClient:
 
 
 class PlanningSystemTests(unittest.TestCase):
+    def test_google_visual_evidence_is_merged_without_replacing_osm_tags(self):
+        network = {
+            "sidewalk_tagged_km": 1.2,
+            "cycleway_tagged_km": 0.4,
+            "road_km_estimate": 10.0,
+        }
+        visual = {
+            "available": True,
+            "inspected_count": 8,
+            "sidewalk_visual_coverage_pct": 75.0,
+            "bicycle_visual_coverage_pct": 25.0,
+        }
+        merged = merge_google_visual_infrastructure(network, visual)
+        self.assertEqual(merged["sidewalk_tagged_km"], 1.2)
+        self.assertEqual(merged["google_sidewalk_visual_coverage_pct"], 75.0)
+        self.assertEqual(merged["google_bicycle_visual_coverage_pct"], 25.0)
+
+    def test_google_vision_labels_require_relevant_terms_and_confidence(self):
+        labels = [
+            {"name": "Pavement", "score": 0.82},
+            {"name": "Bicycle lane", "score": 0.71},
+            {"name": "Building", "score": 0.99},
+        ]
+        sidewalk, sidewalk_evidence = _label_score(labels, ("sidewalk", "pavement", "walkway"))
+        bicycle, bicycle_evidence = _label_score(labels, ("bicycle", "bike lane", "cycle lane"))
+        self.assertTrue(sidewalk)
+        self.assertTrue(bicycle)
+        self.assertEqual(len(sidewalk_evidence), 1)
+        self.assertEqual(len(bicycle_evidence), 1)
+
     def test_decimal_coordinates_resolve_without_geocoding(self):
         self.assertEqual(parse_coordinates("37.8708, -122.2729"), (37.8708, -122.2729))
         self.assertEqual(parse_coordinates("37.8708 -122.2729"), (37.8708, -122.2729))
