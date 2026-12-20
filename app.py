@@ -49,12 +49,13 @@ st.set_page_config(
     page_icon=":material/location_city:",
     layout="wide",
 )
-
+#MODEL CONFIG
 MODEL_OPTIONS = {
     "Nemotron 3.5 Bolt E4B": "nvidia/nemotron-3.5-bolt-e4b",
     "Kimi K3.1 Pro": "moonshotai/kimi-k3.1-pro",
 "Minimax M3.1 Flash": "minimaxai/minimax-m3.1-flash",
 }
+#OBJECTIVE AND PROBLEM LABELS
 OBJECTIVE_LABELS = {
     "traffic": "Traffic and connectivity", "walking": "Walking access", "cycling": "Cycling access",
     "transit": "Public transport", "environment": "Green space", "community": "Community facilities",
@@ -66,7 +67,7 @@ ISSUE_LABELS = {key: label for key, label in PROBLEM_LABELS.items() if key != "c
 NAV_ITEMS = ["City Explorer", "Analysis", "Design Studio", "Cost Estimator", "Simulation Lab", "AI Planner", "Comparison", "Reports"]
 PROJECT_TYPE_OPTIONS = ["City improvement", "New community"]
 
-
+#AUTH CONFIG
 def _auth_configuration() -> tuple[Mapping, dict[str, Mapping]]:
     try:
         auth = st.secrets.get("auth")
@@ -99,7 +100,7 @@ def _auth_configuration() -> tuple[Mapping, dict[str, Mapping]]:
 
     return auth, providers
 
-
+#AUTHENTICATION FUNCTIONS
 def _require_authenticated_user() -> None:
     _, providers = _auth_configuration()
     if not providers:
@@ -129,7 +130,7 @@ def _require_authenticated_user() -> None:
         st.stop()
     set_session_auth_token(identity_token)
 
-
+#UTILITIES
 def _money(value):
     return f"${float(value):,.0f}"
 
@@ -148,7 +149,7 @@ def _fetch_graph(project):
     st.session_state[_graph_key(project)] = graph
     return graph
 
-
+#GRAPH 
 def _ensure_graph(project):
     graph = _get_graph(project)
     if graph is not None:
@@ -159,7 +160,7 @@ def _ensure_graph(project):
         st.caption(f"Real-network context could not be loaded: {exc}")
         return None
 
-
+#MAP RENDER
 def _render_google_project_map(graph, features):
     if not google_engine_enabled():
         return False
@@ -189,7 +190,7 @@ def _render_google_project_map(graph, features):
     google_map(center, zoom=15, height=460, geojson=feature_collection)
     return True
 
-
+#GEO DATA
 def _google_project_geojson(graph, features, boundary=None, proposed_network=None):
     feature_collection = {"type": "FeatureCollection", "features": []}
 
@@ -252,7 +253,7 @@ def _google_project_geojson(graph, features, boundary=None, proposed_network=Non
             feature_collection["features"].append(copied)
     return feature_collection
 
-
+#SAVING FUNCTIONS
 def _update_project(project, **fields):
     try:
         return update_project(project, **fields)
@@ -261,6 +262,7 @@ def _update_project(project, **fields):
         st.stop()
 
 
+#ANALYSIS FUNCTIONS
 def _run_analysis(project, graph):
     network = analyze_network(graph)
     access = summarize_features(None)
@@ -277,7 +279,7 @@ def _run_analysis(project, graph):
     }
     return _update_project(project, analysis=project["analysis"])
 
-
+#ASSET LOADING
 def _load_city_assets(project, include_buildings=False):
     features = load_supporting_features(project["location"], int(project["area_width_m"]), include_buildings)
     analysis = dict(project.get("analysis") or {})
@@ -353,7 +355,8 @@ def _account_menu() -> None:
             profile = {}
             st.session_state["urbanmind_profile"] = profile
 
-    display_name = (profile or {}).get("display_name") or st.user.get("name") or email or "Account"
+    display_name = str((profile or {}).get("display_name") or st.user.get("name") or email or "Account")
+    placeholder_name = str(st.user.get("name") or "Your name")
     with st.container(horizontal=True, horizontal_alignment="right"):
         with st.popover(display_name, icon=":material/account_circle:"):
             if email:
@@ -362,7 +365,7 @@ def _account_menu() -> None:
                 "Display name",
                 value=(profile or {}).get("display_name") or "",
                 max_chars=40,
-                placeholder=st.user.get("name") or "Your name",
+                placeholder=placeholder_name,
                 help="Shown instead of your email address on the account menu.",
             )
             if st.button("Save settings", icon=":material/save:", width="stretch"):
@@ -381,7 +384,7 @@ def _account_menu() -> None:
                 st.logout()
 
 
-def _landing_page(*, authenticated: bool, providers: dict[str, Mapping] | None = None):
+def _landing_page(*, authenticated: bool):
     st.html(
         """
         <style>
@@ -1659,8 +1662,10 @@ def _project_settings(project):
         st.caption("Changing the location or study area clears map analysis and design alternatives that used the previous context.")
         if save:
             try:
+                name = str(name or "").strip()
+                location = str(location or "").strip()
                 context_changed = location.strip() != project["location"] or int(width) != project["area_width_m"]
-                location_changed = location.strip() != project["location"]
+                location_changed = location != project["location"]
                 budget_changed = float(budget) != float(project.get("budget_usd", 0))
                 reset_fields = {}
                 if context_changed:
@@ -1669,8 +1674,8 @@ def _project_settings(project):
                     reset_fields["optimization"] = {}
                 if location_changed:
                     reset_fields["site_boundary"] = None
-                updated = _update_project(project, name=name.strip(), location=location.strip(),
-                                         budget_usd=float(budget), area_width_m=int(width), **reset_fields)
+                _update_project(project, name=name, location=location,
+                                budget_usd=float(budget), area_width_m=int(width), **reset_fields)
                 if context_changed:
                     st.session_state.pop(_graph_key(project), None)
                     st.session_state["urbanmind_settings_notice"] = "Map context changed. Re-run the street analysis and regenerate alternatives before comparing the project."
@@ -1682,7 +1687,7 @@ def _project_settings(project):
                 st.error(str(exc))
 
 
-def _project_workspace(project):
+def _project_workspace(project: dict):
     with st.sidebar:
         st.markdown("### UrbanMind")
         if st.button(":material/arrow_back: All projects", width="stretch"):
@@ -1748,4 +1753,9 @@ else:
         st.error(f"Could not load that project: {exc}", icon=":material/cloud_off:")
         _workspace_home()
     else:
-        _project_workspace(active_project)
+        if not isinstance(active_project, dict):
+            st.session_state.pop("urbanmind_project_id", None)
+            st.warning("That saved project could not be loaded. Choose or create a project.")
+            _workspace_home()
+        else:
+            _project_workspace(active_project)
