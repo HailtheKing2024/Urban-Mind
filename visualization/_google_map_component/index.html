@@ -58,6 +58,7 @@
     <button type="button" data-mode="polygon">Polygon</button>
     <button type="button" data-mode="rectangle">Rectangle</button>
     <button type="button" data-mode="polyline">Polyline</button>
+    <button type="button" data-mode="finish">Finish</button>
     <button type="button" data-mode="clear">Clear</button>
   </div>
   <div id="draw-status" aria-live="polite"></div>
@@ -274,16 +275,20 @@
               publishDrawings();
               return;
             }
+            if (button.dataset.mode === "finish") {
+              finalizeDraft();
+              return;
+            }
             button.classList.add("active");
             drawMode = button.dataset.mode;
             drawPoints = [];
             clearDraft();
             if (drawMode === "polygon") {
-              setDrawStatus("Polygon: click to add vertices, then double-click to finish");
+              setDrawStatus("Polygon: click to add vertices, then press Finish");
             } else if (drawMode === "rectangle") {
               setDrawStatus("Rectangle: click the first corner");
             } else if (drawMode === "polyline") {
-              setDrawStatus("Polyline: click to add points, then double-click to finish");
+              setDrawStatus("Polyline: click to add points, then press Finish");
             }
           });
         });
