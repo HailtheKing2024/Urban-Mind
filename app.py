@@ -275,7 +275,10 @@ def _run_analysis(project, graph):
         "transit": summarize_transit(None),
         "traffic": summarize_traffic(), "needs": needs,
         "feature_query_error": None,
-        "coverage_note": "Street-network measures use mapped OSM roads and tags. Supporting city assets are a separate, slower query.",
+        "coverage_note": (
+            "Street-network measures use local OSM extracts or OSMnx road data. "
+            "Public facilities use Google Places when configured."
+        ),
     }
     return _update_project(project, analysis=project["analysis"])
 
@@ -292,7 +295,10 @@ def _load_city_assets(project, include_buildings=False):
     analysis.update({"features": features, "features_loaded": True, "access": access,
                      "environment": environment, "transit": summarize_transit(features),
                      "needs": needs, "feature_query_error": None,
-                     "coverage_note": "Mapped OSM tags and features only. Missing tags do not prove infrastructure is absent."})
+                     "coverage_note": (
+                         "Public facilities use Google Places when configured. "
+                         "Building footprints, trails, and green polygons may use optional OSM detail."
+                     )})
     return _update_project(project, analysis=analysis)
 
 
@@ -597,7 +603,7 @@ def _workspace_home():
         "Turn mapped city context into a clear planning study. Explore the street network, "
         "compare practical alternatives, and document the trade-offs behind your recommendations."
     )
-    st.caption("Cloud-saved projects · OpenStreetMap context · Transparent planning estimates")
+    st.caption("Cloud-saved projects · Google Maps and Places when configured · Local OSM street context · Transparent planning estimates")
     st.space("medium")
     with st.container(border=True):
         st.subheader("Create a planning study", icon=":material/add_circle:")
@@ -928,7 +934,10 @@ def _city_explorer(project):
 
 def _analysis_page(project):
     st.title("Analysis")
-    st.write("Start with fast street-network measures. Public facilities, transit stops, building footprints, and green-space features load separately because that OSM query can take over a minute.")
+    if google_engine_enabled():
+        st.write("Street-network measures use mapped roads. Public facilities and transit stops load quickly from Google Places; building footprints and detailed polygons load separately from OSM.")
+    else:
+        st.write("Start with fast street-network measures. Public facilities, transit stops, building footprints, and green-space features load separately from OSM.")
     current = project.get("analysis") or {}
     col_a, col_b = st.columns([1, 1])
     with col_a:
@@ -994,7 +1003,10 @@ def _analysis_page(project):
         path_cols[1].metric("Mapped cycleway length", f"{access.get('mapped_cycleway_km', 0):.1f} km")
         path_cols[2].metric("Footway length", f"{access.get('mapped_footway_km', 0):.1f} km")
         path_cols[3].metric("Trail and path features", f"{access.get('trail_feature_count', 0):,}")
-    st.caption(current.get("coverage_note", "Mapped features only; missing tags do not prove infrastructure is absent."))
+    st.caption(current.get(
+        "coverage_note",
+        "Public facilities use Google Places when configured. Road, building, trail, and green-area detail may come from OSM.",
+    ))
     if not current.get("features_loaded"):
         st.info("Optional city-asset data has not been loaded yet. Use **Load mapped city assets** if you need facility, transit, building, or park counts.")
     elif not feature_data.get("building_footprints_included"):
