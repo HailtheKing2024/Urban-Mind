@@ -34,6 +34,22 @@
       background: #eff6ff;
       color: #1d4ed8;
     }
+    #draw-status {
+      position: absolute;
+      z-index: 11;
+      bottom: 18px;
+      left: 50%;
+      transform: translateX(-50%);
+      display: none;
+      max-width: 70%;
+      padding: 7px 10px;
+      border-radius: 8px;
+      background: rgba(31, 41, 55, 0.92);
+      color: #fff;
+      box-shadow: 0 2px 8px rgba(15, 23, 42, 0.25);
+      font: 600 12px Arial, sans-serif;
+      text-align: center;
+    }
   </style>
 </head>
 <body>
@@ -44,12 +60,16 @@
     <button type="button" data-mode="polyline">Polyline</button>
     <button type="button" data-mode="clear">Clear</button>
   </div>
+  <div id="draw-status" aria-live="polite"></div>
   <script>
     let map;
     let drawingManager;
     let currentDrawings = [];
     let drawingOverlays = [];
     let locationMarker;
+    let drawMode = null;
+    let drawPoints = [];
+    let draftOverlay = null;
     function sendMessage(value) {
       window.parent.postMessage({
         isStreamlitMessage: true,
@@ -69,6 +89,77 @@
     function publishDrawings() {
       sendMessage({ all_drawings: currentDrawings });
       resize();
+    }
+
+    function setDrawStatus(text) {
+      const status = document.getElementById("draw-status");
+      status.textContent = text;
+      status.style.display = text ? "block" : "none";
+    }
+
+    function clearDraft() {
+      if (draftOverlay) {
+        draftOverlay.setMap(null);
+        draftOverlay = null;
+      }
+    }
+
+    function refreshDraft() {
+      clearDraft();
+      if (drawMode === "polygon" && drawPoints.length >= 2) {
+        draftOverlay = new google.maps.Polygon({
+          paths: drawPoints,
+          map,
+          fillColor: "#2563eb",
+          fillOpacity: 0.18,
+          strokeColor: "#1d4ed8",
+          strokeWeight: 2,
+          clickable: false,
+          editable: false
+        });
+      } else if (drawMode === "polyline" && drawPoints.length >= 1) {
+        draftOverlay = new google.maps.Polyline({
+          path: drawPoints,
+          map,
+          strokeColor: "#d97706",
+          strokeWeight: 4,
+          clickable: false,
+          editable: false
+        });
+      } else if (drawMode === "rectangle" && drawPoints.length === 1) {
+        setDrawStatus("Rectangle: click the opposite corner");
+      }
+    }
+
+    function finalizeDraft() {
+      if (drawMode === "polygon" && drawPoints.length >= 3) {
+        const overlay = new google.maps.Polygon({
+          paths: drawPoints,
+          map,
+          fillColor: "#2563eb",
+          fillOpacity: 0.18,
+          strokeColor: "#1d4ed8",
+          strokeWeight: 2,
+          clickable: true,
+          editable: true
+        });
+        addDrawingOverlay(overlay);
+      } else if (drawMode === "polyline" && drawPoints.length >= 2) {
+        const overlay = new google.maps.Polyline({
+          path: drawPoints,
+          map,
+          strokeColor: "#d97706",
+          strokeWeight: 4,
+          clickable: true,
+          editable: true
+        });
+        addDrawingOverlay(overlay);
+      }
+      drawMode = null;
+      drawPoints = [];
+      clearDraft();
+      setDrawStatus("");
+      document.querySelectorAll("#draw-toolbar button").forEach(item => item.classList.remove("active"));
     }
 
     function addDrawingOverlay(overlay) {
@@ -175,63 +266,71 @@
               drawingOverlays.forEach(overlay => overlay.setMap(null));
               drawingOverlays = [];
               currentDrawings = [];
-              if (drawingManager) drawingManager.setDrawingMode(null);
+              drawMode = null;
+              drawPoints = [];
+              clearDraft();
+              setDrawStatus("Drawings cleared");
+              setTimeout(() => setDrawStatus(""), 1600);
               publishDrawings();
               return;
             }
-            if (!drawingManager) {
-              sendMessage({ error: "The Google drawing library is still loading. Wait a moment and try again." });
-              return;
-            }
             button.classList.add("active");
-            const modes = {
-              polygon: google.maps.drawing.OverlayType.POLYGON,
-              rectangle: google.maps.drawing.OverlayType.RECTANGLE,
-              polyline: google.maps.drawing.OverlayType.POLYLINE
-            };
-            drawingManager.setDrawingMode(modes[button.dataset.mode]);
+            drawMode = button.dataset.mode;
+            drawPoints = [];
+            clearDraft();
+            if (drawMode === "polygon") {
+              setDrawStatus("Polygon: click to add vertices, then double-click to finish");
+            } else if (drawMode === "rectangle") {
+              setDrawStatus("Rectangle: click the first corner");
+            } else if (drawMode === "polyline") {
+              setDrawStatus("Polyline: click to add points, then double-click to finish");
+            }
           });
         });
 
-        drawingManager = new google.maps.drawing.DrawingManager({
-          drawingMode: null,
-          drawingControl: false,
-          drawingControlOptions: {
-            position: google.maps.ControlPosition.TOP_CENTER,
-            drawingModes: [
-              google.maps.drawing.OverlayType.POLYGON,
-              google.maps.drawing.OverlayType.RECTANGLE,
-              google.maps.drawing.OverlayType.POLYLINE
-            ]
-          },
-          polygonOptions: {
-            fillColor: "#2563eb",
-            fillOpacity: 0.18,
-            strokeColor: "#1d4ed8",
-            strokeWeight: 2,
-            clickable: true,
-            editable: true
-          },
-          rectangleOptions: {
-            fillColor: "#2563eb",
-            fillOpacity: 0.18,
-            strokeColor: "#1d4ed8",
-            strokeWeight: 2,
-            clickable: true,
-            editable: true
-          },
-          polylineOptions: {
-            strokeColor: "#d97706",
-            strokeWeight: 4,
-            clickable: true,
-            editable: true
+        google.maps.event.addListener(map, "click", event => {
+          if (!drawMode) return;
+          if (drawMode === "rectangle") {
+            if (drawPoints.length === 0) {
+              drawPoints.push(event.latLng);
+              setDrawStatus("Rectangle: click the opposite corner");
+            } else {
+              const first = drawPoints[0];
+              const bounds = new google.maps.LatLngBounds();
+              bounds.extend(first);
+              bounds.extend(event.latLng);
+              const overlay = new google.maps.Rectangle({
+                bounds,
+                map,
+                fillColor: "#2563eb",
+                fillOpacity: 0.18,
+                strokeColor: "#1d4ed8",
+                strokeWeight: 2,
+                clickable: true,
+                editable: true
+              });
+              addDrawingOverlay(overlay);
+              drawMode = null;
+              drawPoints = [];
+              setDrawStatus("Rectangle saved");
+              setTimeout(() => setDrawStatus(""), 1600);
+              toolbar.querySelectorAll("button").forEach(item => item.classList.remove("active"));
+            }
+            return;
+          }
+          drawPoints.push(event.latLng);
+          refreshDraft();
+          if (drawMode === "polygon") {
+            setDrawStatus(`Polygon: ${drawPoints.length} vertex(s) — double-click to finish`);
+          } else if (drawMode === "polyline") {
+            setDrawStatus(`Polyline: ${drawPoints.length} point(s) — double-click to finish`);
           }
         });
-        drawingManager.setMap(map);
-        google.maps.event.addListener(drawingManager, "overlaycomplete", event => {
-          drawingManager.setDrawingMode(null);
-          toolbar.querySelectorAll("button").forEach(item => item.classList.remove("active"));
-          addDrawingOverlay(event.overlay);
+
+        google.maps.event.addListener(map, "dblclick", event => {
+          if (!drawMode || (drawMode !== "polygon" && drawMode !== "polyline")) return;
+          if (event.stop) event.stop();
+          finalizeDraft();
         });
       }
       resize();
@@ -251,7 +350,7 @@
       s.id = "urbanmind-google-script";
       s.src = "https://maps.googleapis.com/maps/api/js?key=" +
         encodeURIComponent(args.api_key) +
-        "&libraries=drawing,geometry";
+        "&libraries=geometry";
       s.onload = () => init(args);
       s.onerror = () => sendMessage({
         error: "Google Maps failed to load. Check API restrictions and billing."
