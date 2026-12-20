@@ -9,12 +9,13 @@ import pandas as pd
 import streamlit as st
 from streamlit_folium import st_folium
 
-from agent.nvidia_nim import DEFAULT_MODEL, api_key, generate_design_proposals, rank_designs
+from agent.nvidia_nim import DEFAULT_MODEL, api_key, generate_design_proposals, rank_designs, predict_traffic_impacts
 from agent.optimizer import optimize_designs
 from analysis.accessibility import summarize_features
 from analysis.environment import summarize_environment
 from analysis.network_analysis import analyze_network
 from analysis.traffic_estimation import summarize_traffic
+from analysis.traffic_prediction import predict_future_traffic, summarize_traffic_csv
 from analysis.urban_problems import identify_needs
 from costs.estimator import estimate_design_cost
 from costs.unit_costs import COST_ITEMS, default_unit_overrides
@@ -886,7 +887,7 @@ def _analysis_page(project):
         st.caption("Building footprints are omitted from the fast feature query. Enable the optional setting above to include them; the count is not available otherwise.")
     if current.get("feature_query_error"):
         st.warning(f"Street analysis succeeded, but the separate supporting-feature query failed: {current['feature_query_error']}")
-    st.info("Traffic measures are typical modeled network travel times only when a trip is specified. No observed volume, congestion, crash, service-frequency, or SUMO simulation data is connected. This feature is coming soon!")
+    st.info("Route travel time can use Google Routes traffic-aware data when configured. Area-wide traffic volume, congestion, crash, and calibrated intersection forecasts still require observed data.")
 
 
 def _design_studio(project):
@@ -1042,6 +1043,41 @@ def _cost_page(project):
     st.caption("Actual costs vary with local prices, quantities, land conditions, utility conflicts, and specifications. Defaults are illustrative 2026 USD assumptions.")
 
 
+def _get_traffic_corridor_snapshots(project) -> list[dict]:
+    graph = _get_graph(project)
+    if graph is None:
+        graph = _ensure_graph(project)
+    if graph is None or not graph.number_of_nodes():
+        return []
+
+    nodes = list(graph.nodes(data=True))
+    center_lat = sum(float(data["y"]) for _, data in nodes) / len(nodes)
+    center_lon = sum(float(data["x"]) for _, data in nodes) / len(nodes)
+    offsets = (
+        ("west approach", (center_lat, center_lon - 0.004), (center_lat, center_lon)),
+        ("east approach", (center_lat, center_lon + 0.004), (center_lat, center_lon)),
+        ("north approach", (center_lat + 0.004, center_lon), (center_lat, center_lon)),
+        ("south approach", (center_lat - 0.004, center_lon), (center_lat, center_lon)),
+    )
+    snapshots = []
+    for direction, origin, destination in offsets:
+        try:
+            route = calculate_route(graph, origin, destination)
+            snapshots.append({
+                "direction": direction,
+                "distance_m": route["distance_m"],
+                "seconds": route["seconds"],
+                "source": (
+                    "Google traffic-aware Routes API"
+                    if route.get("engine") == "google_routes"
+                    else "OSM/typical route speed"
+                ),
+            })
+        except Exception:
+            continue
+    return snapshots
+
+
 def _simulation_page(project):
     st.title("Simulation Lab")
     designs = project.get("designs", [])
@@ -1069,11 +1105,199 @@ def _simulation_page(project):
     else:
         st.warning(f"{status} · expected cost {_money(result['cost']['expected_total_usd'])} against {_money(project.get('budget_usd', 0))}")
     st.subheader("What this simulation does")
-    st.write("It recalculates each proposed quantity and its low, expected, and high cost scenarios. This gives comparable infrastructure scope for early screening.")
+    st.write("It recalculates each proposed quantity and cost scenario, and estimates added peak-hour trips from the selected land uses.")
     st.subheader("What it does not predict")
     for limitation in m["limitations"]:
         st.markdown(f"- {limitation}")
-    st.info("SUMO traffic microsimulation is a planned future extension. No traffic reductions, safety effects, or ridership changes are claimed here.")
+    st.subheader("Community traffic outlook")
+    st.caption("A transparent first-pass trip-generation scenario using the selected design quantities, Google traffic-aware route time when available, and optional historical counts.")
+
+    ai_forecast_key = f"ai_traffic_forecast_{project['id']}_{selected.get('id', 'none')}"
+    if ai_forecast_key not in st.session_state:
+        with st.spinner("Fetching Google route conditions and preparing an AI traffic-impact forecast…"):
+            corridor_snapshots = _get_traffic_corridor_snapshots(project)
+            automatic_outlook = predict_future_traffic(
+                selected,
+                baseline_peak_vph=500.0,
+                baseline_route_seconds=(
+                    corridor_snapshots[0]["seconds"] if corridor_snapshots else None
+                ),
+            )
+            st.session_state[ai_forecast_key] = {
+                "snapshots": corridor_snapshots,
+                "outlook": automatic_outlook,
+                "review": None,
+            }
+            if api_key():
+                try:
+                    review = predict_traffic_impacts(
+                        model=DEFAULT_MODEL,
+                        outlook=automatic_outlook,
+                        design=selected,
+                        corridor_snapshots=corridor_snapshots,
+                    )
+                    st.session_state[ai_forecast_key]["review"] = review
+                except RuntimeError as exc:
+                    st.session_state[ai_forecast_key]["review_error"] = str(exc)
+            else:
+                st.session_state[ai_forecast_key]["review_error"] = (
+                    "Add NVIDIA_API_KEY to enable the AI traffic-impact review."
+                )
+
+    automatic_forecast = st.session_state[ai_forecast_key]
+    expected = automatic_forecast["outlook"]["scenarios"]["expected"]
+    st.markdown("**Automatic AI traffic impact**")
+    automatic_cols = st.columns(3)
+    automatic_cols[0].metric(
+        "AI-screening peak increase",
+        f"{expected['increase_vph']:+,.0f} vehicles/hour",
+    )
+    automatic_cols[1].metric(
+        "Expected peak traffic",
+        f"{expected['future_peak_vph']:,.0f} vehicles/hour",
+    )
+    automatic_cols[2].metric(
+        "Current route snapshots",
+        f"{len(automatic_forecast['snapshots'])}",
+    )
+
+    google_snapshots = [
+        item for item in automatic_forecast["snapshots"]
+        if item["source"] == "Google traffic-aware Routes API"
+    ]
+    if google_snapshots:
+        st.caption("Google Routes traffic-aware snapshots are available for the local approaches.")
+    else:
+        st.caption("No Google traffic-aware snapshot was available; route results use the OSM/typical fallback.")
+
+    review = automatic_forecast.get("review")
+    if review:
+        st.write(review["summary"])
+        if review["affected_areas"]:
+            rows = [
+                {
+                    "Affected area": item["area"],
+                    "Impact": item["impact"].title(),
+                    "Estimated added peak vehicles/hour": round(item["added_peak_vehicles_per_hour"]),
+                    "Reason": item["reason"],
+                }
+                for item in review["affected_areas"]
+            ]
+            st.dataframe(pd.DataFrame(rows), hide_index=True, width="stretch")
+        if review["additional_designs_needed"]:
+            st.write("**Additional designs or mitigations to evaluate**")
+            for recommendation in review["additional_designs_needed"]:
+                st.markdown(f"- {recommendation}")
+        st.caption(
+            f"AI confidence: {review['confidence'].title()} · "
+            "Screening estimate; validate with local traffic counts and a calibrated model."
+        )
+    elif automatic_forecast.get("review_error"):
+        st.info(automatic_forecast["review_error"])
+
+    traffic_csv = st.file_uploader(
+        "Optional: upload previous traffic counts (CSV)",
+        type=["csv"],
+        key=f"traffic_csv_{project['id']}",
+        help="Use columns for volume/count/vehicles/flow (hourly or AADT).",
+    )
+    csv_peak = None
+    if traffic_csv is not None:
+        try:
+            traffic_frame = pd.read_csv(traffic_csv)
+            csv_summary = summarize_traffic_csv(traffic_frame)
+            csv_peak = csv_summary["peak_vph"]
+            st.caption(
+                f"Historical peak loaded: {csv_peak:,.0f} vehicles/hour "
+                f"from column `{csv_summary['volume_column']}` "
+                f"({csv_summary['rows']} rows)."
+            )
+            if csv_summary["aadt"] is not None:
+                st.caption(f"Estimated daily traffic total: {csv_summary['aadt']:,.0f} vehicles/day.")
+        except (ValueError, pd.errors.ParserError) as exc:
+            st.error(f"Could not read the traffic CSV: {exc}")
+
+    graph = _get_graph(project)
+    if graph is not None:
+        nodes = list(graph.nodes(data=True))
+        center_lat = sum(float(data["y"]) for _, data in nodes) / len(nodes)
+        center_lon = sum(float(data["x"]) for _, data in nodes) / len(nodes)
+    else:
+        center_lat = float(project.get("center_lat", 37.871))
+        center_lon = float(project.get("center_lon", -122.272))
+
+    with st.form(f"traffic_outlook_{project['id']}"):
+        baseline_col, route_col = st.columns(2)
+        with baseline_col:
+            baseline_peak = st.number_input(
+                "Existing peak traffic",
+                min_value=0.0,
+                max_value=100000.0,
+                value=float(csv_peak or 500.0),
+                step=50.0,
+                help="Vehicles/hour at the nearest corridor or intersection.",
+            )
+        with route_col:
+            origin_lat = st.number_input("Route origin latitude", value=center_lat - 0.002, format="%.6f")
+            origin_lon = st.number_input("Route origin longitude", value=center_lon - 0.002, format="%.6f")
+            destination_lat = st.number_input("Route destination latitude", value=center_lat + 0.002, format="%.6f")
+            destination_lon = st.number_input("Route destination longitude", value=center_lon + 0.002, format="%.6f")
+        run_outlook = st.form_submit_button("Calculate traffic outlook", type="primary")
+
+    if run_outlook:
+        baseline_seconds = None
+        route_source = "OSM/typical route speed"
+        if graph is not None:
+            try:
+                baseline_route = calculate_route(
+                    graph,
+                    (origin_lat, origin_lon),
+                    (destination_lat, destination_lon),
+                )
+                baseline_seconds = baseline_route["seconds"]
+                route_source = (
+                    "Google traffic-aware Routes API"
+                    if baseline_route.get("engine") == "google_routes"
+                    else "OSM/typical route speed"
+                )
+            except (nx.NetworkXNoPath, nx.NodeNotFound, ValueError) as exc:
+                st.warning(f"Could not calculate a route baseline: {exc}")
+
+        outlook = predict_future_traffic(
+            selected,
+            baseline_peak_vph=baseline_peak,
+            baseline_route_seconds=baseline_seconds,
+        )
+        generation = outlook["generation"]
+        expected = outlook["scenarios"]["expected"]
+        low = outlook["scenarios"]["low"]
+        high = outlook["scenarios"]["high"]
+
+        outlook_cols = st.columns(4)
+        outlook_cols[0].metric("Estimated daily trips", f"{generation['daily_trips']:,.0f}")
+        outlook_cols[1].metric("Estimated peak-hour trips", f"{generation['vehicle_peak_hour_trips']:,.0f}")
+        outlook_cols[2].metric(
+            "Expected peak traffic",
+            f"{expected['future_peak_vph']:,.0f} vehicles/hour",
+            delta=(f"{expected['increase_vph']:+,.0f} vph"
+                   if expected["increase_vph"] is not None else None),
+        )
+        outlook_cols[3].metric(
+            "Scenario range",
+            f"{low['future_peak_vph']:,.0f}–{high['future_peak_vph']:,.0f} vph",
+        )
+
+        if baseline_seconds is not None:
+            st.caption(
+                f"Route baseline: {baseline_seconds / 60:.1f} minutes · "
+                f"scenario travel-time estimate: "
+                f"{expected['future_route_minutes']:.1f} minutes · source: {route_source}"
+            )
+        st.caption(
+            "This is a screening forecast, not a calibrated traffic model. It assumes average trip rates, "
+            "partial mode shift, and a simple demand/congestion response; it does not model intersections, "
+            "queues, induced demand, route assignment, or local transit schedules."
+        )
 
     if st.toggle("Run a modeled trip and one-way street-closure stress test", key=f"route_stress_{project['id']}"):
         st.subheader("Street-network trip stress test")

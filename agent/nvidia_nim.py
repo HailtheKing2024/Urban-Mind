@@ -171,6 +171,128 @@ def rank_designs(*, model: str, designs: list[dict], objectives: list[str], time
         raise RuntimeError("NVIDIA NIM returned an invalid design ranking.") from exc
 
 
+def predict_traffic_impacts(*, model: str, outlook: dict, design: dict,
+                           corridor_snapshots: list[dict], timeout: float = 60) -> dict:
+    """Ask Minimax to interpret traffic snapshots and recommend mitigations."""
+    key = api_key()
+    if not key:
+        raise RuntimeError("Add NVIDIA_API_KEY to .streamlit/secrets.toml or your environment to use NVIDIA NIM.")
+    base_url = os.getenv("NVIDIA_NIM_BASE_URL", DEFAULT_BASE_URL).rstrip("/")
+
+    safe_quantities = {
+        str(name): round(float(value), 2)
+        for name, value in (design.get("quantities", {}) or {}).items()
+    }
+    safe_snapshots = [
+        {
+            "direction": item.get("direction"),
+            "distance_km": round(float(item.get("distance_m", 0)) / 1000.0, 3),
+            "current_route_minutes": round(float(item.get("seconds", 0)) / 60.0, 2),
+            "source": item.get("source"),
+        }
+        for item in corridor_snapshots
+    ]
+    prompt = (
+        "Analyze the supplied community traffic screening evidence. "
+        "Do not invent measured traffic counts, exact property impacts, or calibrated congestion. "
+        "Return only JSON with this shape: "
+        "{\"affected_areas\":[{\"area\":\"short corridor or neighborhood label\","
+        "\"impact\":\"low|moderate|high\",\"added_peak_vehicles_per_hour\":number,"
+        "\"reason\":\"short evidence-based reason\"}],"
+        "\"total_added_peak_vehicles_per_hour\":number,"
+        "\"additional_designs_needed\":[\"short recommendation\"],"
+        "\"confidence\":\"low|medium|high\","
+        "\"assumptions\":[\"short assumption\"],"
+        "\"summary\":\"2-3 sentence planning summary\"}\n"
+        f"Selected design: {design.get('name', 'Community alternative')}\n"
+        f"Proposed quantities: {safe_quantities}\n"
+        f"Screening trip generation: {outlook['generation']}\n"
+        f"Low/expected/high peak outlook: {outlook['scenarios']}\n"
+        f"Baseline peak vehicles/hour: {outlook['baseline_peak_vph']}\n"
+        f"Current corridor snapshots: {safe_snapshots}\n"
+        "Identify likely affected approaches, not specific houses. Recommend additional road, transit, "
+        "walking, cycling, or traffic-management designs only if the evidence supports them."
+    )
+    try:
+        response = requests.post(
+            f"{base_url}/chat/completions",
+            headers={"Authorization": f"Bearer {key}", "Content-Type": "application/json"},
+            json={
+                "model": model,
+                "temperature": 0.15,
+                "max_tokens": 900,
+                "response_format": {"type": "json_object"},
+                "messages": [
+                    {
+                        "role": "system",
+                        "content": (
+                            "You are a cautious transportation-planning screening assistant. "
+                            "Use only supplied evidence. Clearly separate estimates from facts."
+                        ),
+                    },
+                    {"role": "user", "content": prompt},
+                ],
+            },
+            timeout=timeout,
+        )
+        response.raise_for_status()
+        content = response.json()["choices"][0]["message"]["content"]
+        result = json.loads(content)
+
+        affected = result.get("affected_areas")
+        recommendations = result.get("additional_designs_needed")
+        if not isinstance(affected, list) or not isinstance(recommendations, list):
+            raise ValueError("The model returned an invalid traffic-impact structure.")
+        cleaned_affected = []
+        for item in affected[:12]:
+            if not isinstance(item, dict):
+                continue
+            impact = str(item.get("impact", "moderate")).lower()
+            if impact not in {"low", "moderate", "high"}:
+                impact = "moderate"
+            try:
+                added = max(0.0, float(item.get("added_peak_vehicles_per_hour", 0)))
+            except (TypeError, ValueError):
+                added = 0.0
+            cleaned_affected.append({
+                "area": str(item.get("area", "Unspecified approach"))[:120],
+                "impact": impact,
+                "added_peak_vehicles_per_hour": added,
+                "reason": str(item.get("reason", "No reason supplied."))[:500],
+            })
+        if not cleaned_affected:
+            cleaned_affected = [{
+                "area": "Nearest community approach corridors",
+                "impact": "low",
+                "added_peak_vehicles_per_hour": 0.0,
+                "reason": "The model did not identify a specific corridor from the supplied evidence.",
+            }]
+        try:
+            total_added = max(0.0, float(result.get("total_added_peak_vehicles_per_hour", 0)))
+        except (TypeError, ValueError):
+            total_added = 0.0
+        confidence = str(result.get("confidence", "low")).lower()
+        if confidence not in {"low", "medium", "high"}:
+            confidence = "low"
+        return {
+            "affected_areas": cleaned_affected,
+            "total_added_peak_vehicles_per_hour": total_added,
+            "additional_designs_needed": [
+                str(item)[:300] for item in recommendations[:12]
+            ],
+            "confidence": confidence,
+            "assumptions": [
+                str(item)[:300] for item in (result.get("assumptions", []) or [])[:12]
+            ],
+            "summary": str(result.get("summary", "No summary returned."))[:1500],
+            "model": model,
+        }
+    except requests.RequestException as exc:
+        raise RuntimeError(f"NVIDIA NIM request failed: {exc}") from exc
+    except (KeyError, IndexError, TypeError, ValueError, json.JSONDecodeError) as exc:
+        raise RuntimeError("NVIDIA NIM returned an invalid traffic-impact forecast.") from exc
+
+
 def generate_design_proposals(*, model: str, candidates: list[dict], objectives: list[str],
                               project_type: str, budget_usd: float, timeout: float = 60) -> list[dict]:
     """Generate bounded candidate variations and validate every quantity locally."""

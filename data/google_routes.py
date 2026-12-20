@@ -13,6 +13,7 @@ def calculate_google_route(origin: tuple[float, float], destination: tuple[float
     data = google_post(
         "https://routes.googleapis.com/directions/v2:computeRoutes",
         key=key,
+        field_mask="routes.distanceMeters,routes.duration,routes.staticDuration,routes.polyline,routes.travelAdvisory",
         payload={
             "origin": {"location": {"latLng": {"latitude": origin[0], "longitude": origin[1]}}},
             "destination": {"location": {"latLng": {"latitude": destination[0], "longitude": destination[1]}}},
@@ -25,7 +26,7 @@ def calculate_google_route(origin: tuple[float, float], destination: tuple[float
     if not routes:
         raise ValueError("Google Routes found no route between those locations.")
     route = routes[0]
-    duration = route.get("staticDuration") or route.get("duration") or "0s"
+    duration = route.get("duration") or route.get("staticDuration") or "0s"
     seconds = float(str(duration).removesuffix("s")) if str(duration).endswith("s") else 0.0
     return {
         "distance_m": float(route.get("distanceMeters", 0)),
