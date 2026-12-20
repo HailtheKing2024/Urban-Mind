@@ -20,6 +20,7 @@ from analysis.urban_problems import identify_needs
 from costs.estimator import estimate_design_cost
 from costs.unit_costs import COST_ITEMS, default_unit_overrides
 from data.network_loader import AREA_WIDTHS_M, load_drive_network
+from data.geographic_data import resolve_location
 from data.transit_data import summarize_transit
 from data.urban_features import load_supporting_features
 from design.map_editor import validate_boundary
@@ -604,6 +605,25 @@ def _workspace_home():
             default="City improvement",
             key="create_project_type",
         ) or "City improvement"
+        if google_engine_enabled():
+            st.session_state.setdefault("create_location", "Berkeley, California, USA")
+            with st.expander("Pick a location on Google Maps", expanded=False):
+                picked = google_map(
+                    (37.8710, -122.2730),
+                    zoom=12,
+                    height=420,
+                    allow_pick=True,
+                    key="create_location_google_map",
+                )
+                selected_location = picked.get("selected_location")
+                if selected_location:
+                    selected_value = str(selected_location.get("value", "")).strip()
+                    if selected_value:
+                        st.session_state["create_location"] = selected_value
+                        st.caption(
+                            f"Selected: {float(selected_location['lat']):.6f}, "
+                            f"{float(selected_location['lng']):.6f}"
+                        )
         with st.form("create_project_form", border=False):
             identity = st.columns([1.4, 1], gap="large")
             with identity[0]:
@@ -614,12 +634,20 @@ def _workspace_home():
                     required=True,
                 )
             with identity[1]:
-                location = st.text_input(
-                    "City, neighborhood, or coordinates",
-                    value="Berkeley, California, USA",
-                    required=True,
-                    help="Use a place name or decimal coordinates such as 37.8708, -122.2729.",
-                )
+                if google_engine_enabled():
+                    location = st.text_input(
+                        "City, neighborhood, or coordinates",
+                        key="create_location",
+                        required=True,
+                        help="Use a place name, decimal coordinates such as 37.8708, -122.2729, DMS coordinates, or pick a spot on Google Maps.",
+                    )
+                else:
+                    location = st.text_input(
+                        "City, neighborhood, or coordinates",
+                        value="Berkeley, California, USA",
+                        required=True,
+                        help="Use a place name or decimal/DMS coordinates.",
+                    )
             description = st.text_area(
                 "Study brief",
                 placeholder="What should this planning study investigate?",
@@ -1590,10 +1618,40 @@ def _reports_page(project):
 
 def _project_settings(project):
     with st.sidebar.expander("Project settings", expanded=False):
+        if google_engine_enabled():
+            settings_location_key = f"settings_location_{project['id']}"
+            st.session_state.setdefault(settings_location_key, project["location"])
+            with st.expander("Pick a location on Google Maps", expanded=False):
+                try:
+                    settings_center = resolve_location(project["location"])
+                except Exception:
+                    settings_center = (37.8710, -122.2730)
+                picked = google_map(
+                    settings_center,
+                    zoom=12,
+                    height=360,
+                    allow_pick=True,
+                    key=f"settings_location_google_map_{project['id']}",
+                )
+                selected_location = picked.get("selected_location")
+                if selected_location:
+                    selected_value = str(selected_location.get("value", "")).strip()
+                    if selected_value:
+                        st.session_state[settings_location_key] = selected_value
         with st.form(f"settings_{project['id']}"):
             name = st.text_input("Project name", value=project["name"], max_chars=100)
-            location = st.text_input("City, neighborhood, or coordinates (lat, lon)", value=project["location"],
-                                     help="Use a place name or decimal latitude, longitude pair.")
+            if google_engine_enabled():
+                location = st.text_input(
+                    "City, neighborhood, or coordinates (lat, lon)",
+                    key=f"settings_location_{project['id']}",
+                    help="Use a place name, decimal/DMS coordinates, or pick a spot on Google Maps.",
+                )
+            else:
+                location = st.text_input(
+                    "City, neighborhood, or coordinates (lat, lon)",
+                    value=project["location"],
+                    help="Use a place name or decimal latitude, longitude pair.",
+                )
             budget = st.number_input("Budget (USD)", min_value=0, value=int(project.get("budget_usd", 0)), step=250_000)
             width = st.selectbox("Network area width", AREA_WIDTHS_M, index=AREA_WIDTHS_M.index(project.get("area_width_m", 800)),
                                  format_func=lambda value: f"{value:,} m square")

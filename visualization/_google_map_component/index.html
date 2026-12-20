@@ -14,6 +14,7 @@
     let map;
     let drawingManager;
     let currentDrawings = [];
+    let locationMarker;
     function sendMessage(value) {
       window.parent.postMessage({
         isStreamlitMessage: true,
@@ -93,6 +94,28 @@
 
       if (args.traffic) {
         new google.maps.TrafficLayer().setMap(map);
+      }
+
+      if (args.allow_pick) {
+        google.maps.event.addListener(map, "click", event => {
+          const lat = event.latLng.lat();
+          const lng = event.latLng.lng();
+          if (locationMarker) {
+            locationMarker.setMap(null);
+          }
+          locationMarker = new google.maps.Marker({
+            position: event.latLng,
+            map,
+            title: "Selected project location"
+          });
+          sendMessage({
+            selected_location: {
+              lat,
+              lng,
+              value: lat.toFixed(6) + ", " + lng.toFixed(6)
+            }
+          });
+        });
       }
 
       map.data.setStyle(feature => ({

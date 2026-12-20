@@ -49,6 +49,9 @@ class PlanningSystemTests(unittest.TestCase):
     def test_decimal_coordinates_resolve_without_geocoding(self):
         self.assertEqual(parse_coordinates("37.8708, -122.2729"), (37.8708, -122.2729))
         self.assertEqual(parse_coordinates("37.8708 -122.2729"), (37.8708, -122.2729))
+        latitude, longitude = parse_coordinates('38°38\'10.6"N 121°06\'57.2"W')
+        self.assertAlmostEqual(latitude, 38.6362777778)
+        self.assertAlmostEqual(longitude, -121.1158888889)
         self.assertIsNone(parse_coordinates("Berkeley, California, USA"))
         with patch("data.geographic_data.ox.geocode") as geocode:
             self.assertEqual(resolve_location("37.8708, -122.2729"), (37.8708, -122.2729))
