@@ -20,6 +20,7 @@ def google_map(
     height: int = 520,
     geojson: dict | None = None,
     allow_draw: bool = False,
+    allow_pick: bool = False,
     key: str | None = None,
 ) -> dict:
     api_key = google_api_key()
@@ -32,6 +33,7 @@ def google_map(
         height=height,
         geojson=geojson or {"type": "FeatureCollection", "features": []},
         allow_draw=allow_draw,
+        allow_pick=allow_pick,
         traffic=True,
         default=None,
         key=key,
