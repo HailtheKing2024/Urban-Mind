@@ -445,27 +445,27 @@ def _landing_page(*, authenticated: bool):
           .urbanmind-network {
             position: relative;
             min-height: 285px;
-            border: 1px solid rgba(255, 248, 237, 0.16);
+            border: 1px solid rgba(255, 248, 237, 0.14);
             border-radius: 1.15rem;
-            background:
-              radial-gradient(circle at 50% 50%, rgba(243, 176, 122, 0.08), transparent 48%),
-              #10251d;
+            background: #f8f5ed;
+            color: #183128;
+            overflow: hidden;
             animation: urbanmind-rise 800ms 180ms ease-out both;
             isolation: isolate;
           }
           .urbanmind-board {
             position: absolute;
-            inset: 22px;
-            border: 1px solid rgba(255, 248, 237, 0.11);
-            border-radius: 14px;
-            background:
-              linear-gradient(145deg, rgba(255, 248, 237, 0.035), transparent 58%);
+            inset: 0;
+            display: grid;
+            grid-template-columns: 74px minmax(0, 1fr);
+            background: #f8f5ed;
           }
           .urbanmind-maphead {
             position: absolute;
-            left: 16px;
-            right: 16px;
-            top: 14px;
+            z-index: 3;
+            left: 88px;
+            right: 12px;
+            top: 10px;
             display: flex;
             align-items: center;
             justify-content: space-between;
@@ -478,7 +478,7 @@ def _landing_page(*, authenticated: bool):
             display: inline-flex;
             align-items: center;
             gap: 5px;
-            color: #bcd4c4;
+            color: #4d6558;
             font-size: 0.62rem;
             font-weight: 700;
           }
@@ -487,83 +487,92 @@ def _landing_page(*, authenticated: bool):
             width: 6px;
             height: 6px;
             border-radius: 50%;
-            background: #77a65a;
-            box-shadow: 0 0 12px #77a65a;
+            background: #458560;
+          }
+          .urbanmind-sidebar {
+            border-right: 1px solid #dde3dc;
+            background: #183128;
+            padding: 14px 10px;
+          }
+          .urbanmind-brand {
+            color: #fff8ed;
+            font-size: 0.76rem;
+            font-weight: 800;
+            letter-spacing: -0.02em;
+            margin-bottom: 18px;
+          }
+          .urbanmind-nav {
+            display: grid;
+            gap: 6px;
+          }
+          .urbanmind-nav span {
+            height: 24px;
+            border-radius: 6px;
+            background: rgba(255, 248, 237, 0.08);
+          }
+          .urbanmind-nav span.active {
+            background: #f3b07a;
           }
           .urbanmind-map {
             position: absolute;
-            left: 16px;
-            right: 112px;
-            top: 52px;
-            bottom: 58px;
+            left: 88px;
+            right: 12px;
+            top: 42px;
+            bottom: 12px;
             overflow: hidden;
-            border: 1px solid rgba(255, 248, 237, 0.10);
-            border-radius: 9px;
+            border: 1px solid #dce3dc;
+            border-radius: 8px;
             background:
-              linear-gradient(32deg, transparent 46%, rgba(255, 248, 237, 0.16) 47%, rgba(255, 248, 237, 0.16) 49%, transparent 50%),
-              linear-gradient(122deg, transparent 42%, rgba(255, 248, 237, 0.10) 43%, rgba(255, 248, 237, 0.10) 45%, transparent 46%),
-              #1d382d;
+              linear-gradient(32deg, transparent 46%, rgba(78, 104, 88, 0.18) 47%, rgba(78, 104, 88, 0.18) 49%, transparent 50%),
+              linear-gradient(122deg, transparent 42%, rgba(78, 104, 88, 0.12) 43%, rgba(78, 104, 88, 0.12) 45%, transparent 46%),
+              #edf2ec;
             background-size: 86px 86px, 110px 110px, auto;
           }
-          .urbanmind-map::before,
-          .urbanmind-map::after {
+          .urbanmind-site {
             position: absolute;
             content: "";
-            width: 8px;
-            height: 8px;
-            border: 2px solid #fff8ed;
-            border-radius: 50%;
-            background: #f3b07a;
+            left: 24%;
+            top: 22%;
+            width: 46%;
+            height: 50%;
+            border: 2px solid #a93f24;
+            border-radius: 7px;
+            background: rgba(169, 63, 36, 0.09);
           }
-          .urbanmind-map::before { left: 20%; top: 30%; }
-          .urbanmind-map::after { right: 18%; bottom: 24%; }
-          .urbanmind-mapline {
+          .urbanmind-route {
             position: absolute;
-            left: 22%;
-            top: 34%;
-            width: 58%;
-            height: 4px;
+            left: 15%;
+            top: 70%;
+            width: 68%;
+            height: 3px;
             border-radius: 999px;
-            background: #f3b07a;
-            transform: rotate(24deg);
+            background: #458560;
+            transform: rotate(-8deg);
             transform-origin: left center;
-            box-shadow: 0 0 15px rgba(243, 176, 122, 0.58);
+            box-shadow: 0 0 10px rgba(69, 133, 96, 0.18);
             clip-path: inset(0 100% 0 0);
             animation: urbanmind-mapline 1.6s 600ms ease-out forwards;
           }
-          .urbanmind-metrics {
+          .urbanmind-options {
             position: absolute;
-            right: 12px;
-            top: 52px;
-            bottom: 58px;
-            width: 88px;
+            right: 18px;
+            top: 62px;
+            width: 76px;
             display: grid;
-            gap: 7px;
+            gap: 6px;
           }
-          .urbanmind-metric {
-            padding: 8px;
-            border: 1px solid rgba(255, 248, 237, 0.10);
-            border-radius: 8px;
-            background: rgba(255, 248, 237, 0.055);
+          .urbanmind-option {
+            height: 42px;
+            border: 1px solid #d8e0d8;
+            border-radius: 7px;
+            background: #fff;
             opacity: 0;
             transform: translateX(8px);
             animation: urbanmind-metric-in 420ms ease-out forwards;
           }
-          .urbanmind-metric:nth-child(1) { animation-delay: 900ms; }
-          .urbanmind-metric:nth-child(2) { animation-delay: 1.1s; }
-          .urbanmind-metric:nth-child(3) { animation-delay: 1.3s; }
-          .urbanmind-metric span {
-            display: block;
-            color: #bcd4c4;
-            font-size: 0.58rem;
-            line-height: 1.2;
-          }
-          .urbanmind-metric strong {
-            display: block;
-            margin-top: 3px;
-            color: #fff8ed;
-            font-size: 0.82rem;
-          }
+          .urbanmind-option:nth-child(1) { animation-delay: 900ms; border-left: 3px solid #458560; }
+          .urbanmind-option:nth-child(2) { animation-delay: 1.1s; border-left: 3px solid #bd6b3c; }
+          .urbanmind-option:nth-child(3) { animation-delay: 1.3s; border-left: 3px solid #f3b07a; }
           @keyframes urbanmind-rise {
             from { opacity: 0; transform: translateY(18px); }
             to { opacity: 1; transform: translateY(0); }
@@ -583,8 +592,8 @@ def _landing_page(*, authenticated: bool):
             .urbanmind-network {
               min-height: 220px;
             }
-            .urbanmind-metrics {
-              width: 78px;
+            .urbanmind-options {
+              width: 64px;
             }
           }
           @media (prefers-reduced-motion: reduce) {
@@ -595,7 +604,7 @@ def _landing_page(*, authenticated: bool):
               animation: none;
             }
             .urbanmind-mapline,
-            .urbanmind-metric {
+            .urbanmind-option {
               animation: none;
               clip-path: none;
               opacity: 1;
@@ -614,17 +623,29 @@ def _landing_page(*, authenticated: bool):
           </div>
           <div class="urbanmind-network" aria-hidden="true">
             <div class="urbanmind-board">
-              <div class="urbanmind-maphead">
-                <strong>Planning study</strong>
-                <span class="urbanmind-live">Evidence loaded</span>
+              <div class="urbanmind-sidebar">
+                <div class="urbanmind-brand">UrbanMind</div>
+                <div class="urbanmind-nav">
+                  <span></span>
+                  <span class="active"></span>
+                  <span></span>
+                  <span></span>
+                </div>
               </div>
-              <div class="urbanmind-map">
-                <span class="urbanmind-mapline"></span>
-              </div>
-              <div class="urbanmind-metrics">
-                <div class="urbanmind-metric"><span>Network</span><strong>312 nodes</strong></div>
-                <div class="urbanmind-metric"><span>Options</span><strong>3 plans</strong></div>
-                <div class="urbanmind-metric"><span>Budget</span><strong>Scored</strong></div>
+              <div>
+                <div class="urbanmind-maphead">
+                  <strong>Community planning</strong>
+                  <span class="urbanmind-live">3 alternatives</span>
+                </div>
+                <div class="urbanmind-map">
+                  <span class="urbanmind-site"></span>
+                  <span class="urbanmind-route"></span>
+                </div>
+                <div class="urbanmind-options">
+                  <span class="urbanmind-option"></span>
+                  <span class="urbanmind-option"></span>
+                  <span class="urbanmind-option"></span>
+                </div>
               </div>
             </div>
           </div>
