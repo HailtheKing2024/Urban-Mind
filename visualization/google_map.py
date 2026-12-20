@@ -9,7 +9,7 @@ from data.google_client import google_api_key
 
 _COMPONENT_DIR = Path(__file__).resolve().parent / "_google_map_component"
 google_map_component = components.declare_component(
-    "urbanmind_google_map_v2",
+    "urbanmind_google_map",
     path=str(_COMPONENT_DIR),
 )
 
