@@ -1,8 +1,11 @@
 """Planning-level outcome indicators with explicit evidence labels."""
 
+from analysis.traffic_prediction import estimate_trip_generation
+
 
 def design_metrics(design: dict) -> dict:
     quantities = design.get("quantities", {})
+    trip_generation = estimate_trip_generation(design)
     active_km = float(quantities.get("sidewalk_km", 0)) + float(quantities.get("cycleway_km", 0))
     housing_keys = {"apartment_unit", "townhome_unit", "detached_unit", "accessory_unit"}
     return {"road_km_added_or_treated": float(quantities.get("road_km", 0)),
@@ -16,6 +19,10 @@ def design_metrics(design: dict) -> dict:
             "community_facilities_planned": int(round(float(quantities.get("community_facility", 0)))),
             "drainage_km_planned": float(quantities.get("drainage_km", 0)),
             "active_mobility_infrastructure_km": active_km,
+            "estimated_peak_hour_vehicle_trips": trip_generation["vehicle_peak_hour_trips"],
+            "estimated_daily_vehicle_trips": trip_generation["daily_trips"],
+            "traffic_prediction_method": "screening trip-generation estimate",
             "simulation_level": "planning quantities",
-            "limitations": ["No traffic counts, transit schedules, intersection queues, mode choice, or calibrated SUMO model are available.",
-                            "These measures describe proposed scope; they do not predict travel-time or safety changes."]}
+            "limitations": ["No calibrated intersection model, transit schedule, route-assignment model, or historical count feed is assumed.",
+                            "Traffic outlook values are screening estimates, not measured travel-time or safety forecasts.",
+                            "Google Routes supplies traffic-aware route time where configured; it does not supply area-wide traffic volume."]}
