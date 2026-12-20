@@ -1,0 +1,186 @@
+<!doctype html>
+<html>
+<head>
+  <meta charset="utf-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1" />
+  <style>
+    html, body, #map { width: 100%; height: 100%; margin: 0; padding: 0; }
+    body { overflow: hidden; }
+  </style>
+</head>
+<body>
+  <div id="map"></div>
+  <script>
+    let map;
+    let drawingManager;
+    let currentDrawings = [];
+    function sendMessage(value) {
+      window.parent.postMessage({
+        isStreamlitMessage: true,
+        type: "streamlit:setComponentValue",
+        value
+      }, "*");
+    }
+
+    function resize() {
+      window.parent.postMessage({
+        isStreamlitMessage: true,
+        type: "streamlit:setFrameHeight",
+        height: document.body.scrollHeight
+      }, "*");
+    }
+
+    function publishDrawings() {
+      sendMessage({ all_drawings: currentDrawings });
+      resize();
+    }
+
+    function addDrawingOverlay(overlay) {
+      overlay.setMap(map);
+      const geometryFeatures = [];
+      if (overlay instanceof google.maps.Polygon) {
+        const coords = [overlay.getPath().getArray().map(p => [p.lng(), p.lat()])];
+        if (coords[0].length) coords[0].push(coords[0][0]);
+        geometryFeatures.push({
+          type: "Feature",
+          properties: {},
+          geometry: { type: "Polygon", coordinates: coords }
+        });
+      } else if (overlay instanceof google.maps.Polyline) {
+        geometryFeatures.push({
+          type: "Feature",
+          properties: {},
+          geometry: {
+            type: "LineString",
+            coordinates: overlay.getPath().getArray().map(p => [p.lng(), p.lat()])
+          }
+        });
+      } else if (overlay instanceof google.maps.Rectangle) {
+        const b = overlay.getBounds();
+        if (b) {
+          geometryFeatures.push({
+            type: "Feature",
+            properties: {},
+            geometry: {
+              type: "Polygon",
+              coordinates: [[
+                [b.getNorthEast().lng(), b.getSouthWest().lat()],
+                [b.getNorthEast().lng(), b.getNorthEast().lat()],
+                [b.getSouthWest().lng(), b.getNorthEast().lat()],
+                [b.getSouthWest().lng(), b.getSouthWest().lat()],
+                [b.getNorthEast().lng(), b.getSouthWest().lat()]
+              ]]
+            }
+          });
+        }
+      }
+      currentDrawings = currentDrawings.concat(geometryFeatures);
+      publishDrawings();
+    }
+
+    function init(args) {
+      const height = Number(args.height || 520);
+      document.body.style.height = height + "px";
+      document.getElementById("map").style.height = height + "px";
+
+      map = new google.maps.Map(document.getElementById("map"), {
+        center: args.center,
+        zoom: Number(args.zoom || 15),
+        mapTypeControl: true,
+        streetViewControl: false,
+        fullscreenControl: true
+      });
+
+      if (args.traffic) {
+        new google.maps.TrafficLayer().setMap(map);
+      }
+
+      map.data.setStyle(feature => ({
+        fillColor: feature.getProperty("fill") || "#2563eb",
+        strokeColor: feature.getProperty("stroke") || "#1d4ed8",
+        fillOpacity: Number(feature.getProperty("fill-opacity") || 0.25),
+        strokeWeight: Number(feature.getProperty("stroke-width") || 2)
+      }));
+      if (args.geojson) {
+        map.data.addGeoJson(args.geojson);
+      }
+
+      if (args.allow_draw) {
+        drawingManager = new google.maps.drawing.DrawingManager({
+          drawingMode: null,
+          drawingControl: true,
+          drawingControlOptions: {
+            position: google.maps.ControlPosition.TOP_CENTER,
+            drawingModes: [
+              google.maps.drawing.OverlayType.POLYGON,
+              google.maps.drawing.OverlayType.RECTANGLE,
+              google.maps.drawing.OverlayType.POLYLINE
+            ]
+          },
+          polygonOptions: {
+            fillColor: "#2563eb",
+            fillOpacity: 0.18,
+            strokeColor: "#1d4ed8",
+            strokeWeight: 2,
+            clickable: true,
+            editable: true
+          },
+          rectangleOptions: {
+            fillColor: "#2563eb",
+            fillOpacity: 0.18,
+            strokeColor: "#1d4ed8",
+            strokeWeight: 2,
+            clickable: true,
+            editable: true
+          },
+          polylineOptions: {
+            strokeColor: "#d97706",
+            strokeWeight: 4,
+            clickable: true,
+            editable: true
+          }
+        });
+        drawingManager.setMap(map);
+        google.maps.event.addListener(drawingManager, "overlaycomplete", event => {
+          drawingManager.setDrawingMode(null);
+          addDrawingOverlay(event.overlay);
+        });
+      }
+      resize();
+    }
+
+    function loadScript(args) {
+      if (window.google && window.google.maps) {
+        init(args);
+        return;
+      }
+      const script = document.querySelector("#urbanmind-google-script");
+      if (script) {
+        script.addEventListener("load", () => init(args), { once: true });
+        return;
+      }
+      const s = document.createElement("script");
+      s.id = "urbanmind-google-script";
+      s.src = "https://maps.googleapis.com/maps/api/js?key=" +
+        encodeURIComponent(args.api_key) +
+        "&libraries=drawing,geometry";
+      s.onload = () => init(args);
+      s.onerror = () => sendMessage({
+        error: "Google Maps failed to load. Check API restrictions and billing."
+      });
+      document.head.appendChild(s);
+    }
+
+    window.parent.postMessage({
+      isStreamlitMessage: true,
+      type: "streamlit:componentReady",
+      apiVersion: 1
+    }, "*");
+    window.addEventListener("message", event => {
+      if (event.data && event.data.type === "streamlit:render") {
+        loadScript(event.data.args);
+      }
+    });
+  </script>
+</body>
+</html>
