@@ -448,57 +448,97 @@ def _landing_page(*, authenticated: bool):
             border: 1px solid rgba(255, 248, 237, 0.16);
             border-radius: 1.15rem;
             background:
-              radial-gradient(circle at 18% 28%, rgba(243, 176, 122, 0.26), transparent 24%),
-              radial-gradient(circle at 78% 72%, rgba(255, 248, 237, 0.12), transparent 28%),
+              linear-gradient(rgba(255, 248, 237, 0.07) 1px, transparent 1px),
+              linear-gradient(90deg, rgba(255, 248, 237, 0.07) 1px, transparent 1px),
               #20392f;
+            background-size: 28px 28px;
             animation: urbanmind-rise 800ms 180ms ease-out both;
+            isolation: isolate;
           }
-          .urbanmind-network::before,
-          .urbanmind-network::after {
+          .urbanmind-road {
+            position: absolute;
+            height: 8px;
+            border-radius: 999px;
+            background: rgba(255, 248, 237, 0.78);
+            transform-origin: left center;
+            box-shadow: 0 0 0 1px rgba(24, 49, 40, 0.28);
+          }
+          .urbanmind-road::after {
             position: absolute;
             content: "";
-            inset: 18%;
-            border: 2px solid rgba(255, 248, 237, 0.22);
-            border-radius: 42% 58% 65% 35%;
-            transform: rotate(-13deg);
+            height: 2px;
+            width: 100%;
+            left: 0;
+            top: 3px;
+            background: rgba(24, 49, 40, 0.38);
           }
-          .urbanmind-network::after {
-            inset: 31% 10% 21% 34%;
-            border-color: #f3b07a;
-            border-style: dashed;
-            animation: urbanmind-route 10s linear infinite;
+          .urbanmind-road.one { width: 72%; left: 10%; top: 26%; transform: rotate(8deg); }
+          .urbanmind-road.two { width: 64%; left: 18%; top: 68%; transform: rotate(-24deg); }
+          .urbanmind-road.three { width: 54%; left: 22%; top: 18%; transform: rotate(82deg); }
+          .urbanmind-road.four { width: 48%; left: 58%; top: 34%; transform: rotate(112deg); }
+          .urbanmind-road.one,
+          .urbanmind-road.two,
+          .urbanmind-road.three,
+          .urbanmind-road.four {
+            clip-path: inset(0 100% 0 0);
+            animation: urbanmind-road-draw 1.8s ease-out forwards;
           }
-          .urbanmind-node {
+          .urbanmind-road.two { animation-delay: 220ms; }
+          .urbanmind-road.three { animation-delay: 440ms; }
+          .urbanmind-road.four { animation-delay: 660ms; }
+          .urbanmind-block {
             position: absolute;
-            width: 14px;
-            height: 14px;
-            border: 3px solid #fff8ed;
-            border-radius: 50%;
-            background: #a93f24;
-            box-shadow: 0 0 0 8px rgba(169, 63, 36, 0.16);
+            width: 62px;
+            height: 46px;
+            border: 1px solid rgba(255, 248, 237, 0.42);
+            border-radius: 7px;
+            background: #458560;
+            opacity: 0;
+            transform: translateY(10px) scale(0.88);
+            animation: urbanmind-block-rise 520ms 1.05s ease-out forwards;
           }
-          .urbanmind-node.one { top: 20%; left: 19%; }
-          .urbanmind-node.two { top: 44%; left: 56%; }
-          .urbanmind-node.three { right: 16%; bottom: 19%; }
-          .urbanmind-node.four { bottom: 24%; left: 17%; }
-          .urbanmind-route-label {
+          .urbanmind-block.residential { left: 29%; top: 38%; }
+          .urbanmind-block.commercial { right: 17%; top: 24%; background: #bd6b3c; }
+          .urbanmind-block.green { right: 25%; bottom: 16%; background: #77a65a; }
+          .urbanmind-proposed {
             position: absolute;
-            right: 9%;
-            top: 14%;
-            padding: 0.55rem 0.75rem;
-            border: 1px solid rgba(255, 248, 237, 0.18);
+            height: 5px;
+            width: 46%;
+            left: 27%;
+            top: 58%;
             border-radius: 999px;
-            background: rgba(24, 49, 40, 0.72);
+            background: #f3b07a;
+            transform: rotate(-14deg);
+            box-shadow: 0 0 18px rgba(243, 176, 122, 0.72);
+            clip-path: inset(0 100% 0 0);
+            animation: urbanmind-road-draw 1.1s 1.55s ease-out forwards;
+          }
+          .urbanmind-plan-label {
+            position: absolute;
+            left: 12px;
+            bottom: 10px;
+            display: flex;
+            gap: 0.45rem;
+            flex-wrap: wrap;
+          }
+          .urbanmind-plan-label span {
+            padding: 0.38rem 0.58rem;
+            border: 1px solid rgba(255, 248, 237, 0.16);
+            border-radius: 999px;
+            background: rgba(24, 49, 40, 0.88);
             color: #fff8ed;
-            font-size: 0.78rem;
-            font-weight: 650;
+            font-size: 0.68rem;
+            font-weight: 700;
           }
           @keyframes urbanmind-rise {
             from { opacity: 0; transform: translateY(18px); }
             to { opacity: 1; transform: translateY(0); }
           }
-          @keyframes urbanmind-route {
-            to { transform: rotate(347deg); }
+          @keyframes urbanmind-road-draw {
+            to { clip-path: inset(0 0 0 0); }
+          }
+          @keyframes urbanmind-block-rise {
+            to { opacity: 1; transform: translateY(0) scale(1); }
           }
           @media (max-width: 760px) {
             .urbanmind-hero {
@@ -517,8 +557,13 @@ def _landing_page(*, authenticated: bool):
             .urbanmind-network {
               animation: none;
             }
-            .urbanmind-network::after {
+            .urbanmind-road,
+            .urbanmind-block,
+            .urbanmind-proposed {
               animation: none;
+              clip-path: none;
+              opacity: 1;
+              transform: none;
             }
           }
         </style>
@@ -532,11 +577,19 @@ def _landing_page(*, authenticated: bool):
             </p>
           </div>
           <div class="urbanmind-network" aria-hidden="true">
-            <span class="urbanmind-node one"></span>
-            <span class="urbanmind-node two"></span>
-            <span class="urbanmind-node three"></span>
-            <span class="urbanmind-node four"></span>
-            <span class="urbanmind-route-label">Evidence → options → outcomes</span>
+            <span class="urbanmind-road one"></span>
+            <span class="urbanmind-road two"></span>
+            <span class="urbanmind-road three"></span>
+            <span class="urbanmind-road four"></span>
+            <span class="urbanmind-block residential"></span>
+            <span class="urbanmind-block commercial"></span>
+            <span class="urbanmind-block green"></span>
+            <span class="urbanmind-proposed"></span>
+            <span class="urbanmind-plan-label">
+              <span>Street network</span>
+              <span>Site plan</span>
+              <span>Compare</span>
+            </span>
           </div>
         </section>
         """
