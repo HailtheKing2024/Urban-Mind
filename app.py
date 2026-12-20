@@ -189,6 +189,69 @@ def _render_google_project_map(graph, features):
     return True
 
 
+def _google_project_geojson(graph, features, boundary=None, proposed_network=None):
+    feature_collection = {"type": "FeatureCollection", "features": []}
+
+    if graph is not None and graph.number_of_edges():
+        for u, v, edge_data in list(graph.edges(data=True))[:2500]:
+            u_data = graph.nodes.get(u, {})
+            v_data = graph.nodes.get(v, {})
+            ux, uy = u_data.get("x"), u_data.get("y")
+            vx, vy = v_data.get("x"), v_data.get("y")
+            if ux is None or uy is None or vx is None or vy is None:
+                continue
+            highway = edge_data.get("highway", "road")
+            if isinstance(highway, list):
+                highway = highway[0] if highway else "road"
+            major = str(highway) in {"motorway", "motorway_link", "trunk", "trunk_link",
+                                     "primary", "primary_link"}
+            feature_collection["features"].append({
+                "type": "Feature",
+                "properties": {
+                    "fill": "#6d4d32" if major else "#737b82",
+                    "stroke": "#6d4d32" if major else "#737b82",
+                    "stroke-width": 4 if major else 2,
+                },
+                "geometry": {
+                    "type": "LineString",
+                    "coordinates": [[float(ux), float(uy)], [float(vx), float(vy)]],
+                },
+            })
+
+    for item in (features or {}).get("items", [])[:250]:
+        lat = item.get("lat")
+        lon = item.get("lon")
+        if lat is None or lon is None:
+            continue
+        feature_collection["features"].append({
+            "type": "Feature",
+            "properties": {
+                "name": item.get("name", ""),
+                "fill": "#16a34a" if item.get("category") == "green" else "#2563eb",
+                "stroke": "#16a34a" if item.get("category") == "green" else "#2563eb",
+            },
+            "geometry": {"type": "Point", "coordinates": [lon, lat]},
+        })
+
+    if boundary:
+        feature_collection["features"].append({
+            "type": "Feature",
+            "properties": {"fill": "#2563eb", "stroke": "#1d4ed8", "stroke-width": 3},
+            "geometry": boundary["geometry"],
+        })
+    if proposed_network:
+        for feature in proposed_network.get("features", []):
+            copied = dict(feature)
+            copied["properties"] = {
+                **(feature.get("properties") or {}),
+                "fill": "#d97706",
+                "stroke": "#d97706",
+                "stroke-width": 4,
+            }
+            feature_collection["features"].append(copied)
+    return feature_collection
+
+
 def _update_project(project, **fields):
     try:
         return update_project(project, **fields)
@@ -758,16 +821,36 @@ def _city_explorer(project):
         st.caption("Draw a polygon or rectangle anywhere in the mapped context. The site can include undeveloped land. Save the boundary to use its measured area in the community plan.")
     features = (project.get("analysis") or {}).get("features")
     with st.container(border=True):
-        map_result = st_folium(project_map(
-            graph,
-            features,
-            project.get("site_boundary"),
-            allow_draw=True,
-            allow_site_boundary=is_community,
-            proposed_network=project.get("proposed_network"),
-        ),
-                               height=600, width=1200, returned_objects=["all_drawings"],
-                               key=f"city_map_{project['id']}")
+        if google_engine_enabled() and graph is not None:
+            nodes = list(graph.nodes(data=True))
+            center = (
+                sum(float(data["y"]) for _, data in nodes) / len(nodes),
+                sum(float(data["x"]) for _, data in nodes) / len(nodes),
+            )
+            map_result = google_map(
+                center,
+                zoom=15,
+                height=600,
+                geojson=_google_project_geojson(
+                    graph,
+                    features,
+                    project.get("site_boundary"),
+                    project.get("proposed_network"),
+                ),
+                allow_draw=True,
+                key=f"city_map_{project['id']}",
+            )
+        else:
+            map_result = st_folium(project_map(
+                graph,
+                features,
+                project.get("site_boundary"),
+                allow_draw=True,
+                allow_site_boundary=is_community,
+                proposed_network=project.get("proposed_network"),
+            ),
+                                   height=600, width=1200, returned_objects=["all_drawings"],
+                                   key=f"city_map_{project['id']}")
     drawings = (map_result or {}).get("all_drawings") or []
     if drawings:
         st.caption(f"{len(drawings)} drawn feature(s) on the map.")
