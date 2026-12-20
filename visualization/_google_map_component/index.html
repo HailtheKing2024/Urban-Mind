@@ -165,9 +165,37 @@
       }
 
       if (args.allow_draw) {
+        const toolbar = document.getElementById("draw-toolbar");
+        toolbar.style.display = "flex";
+
+        toolbar.querySelectorAll("button").forEach(button => {
+          button.addEventListener("click", () => {
+            toolbar.querySelectorAll("button").forEach(item => item.classList.remove("active"));
+            if (button.dataset.mode === "clear") {
+              drawingOverlays.forEach(overlay => overlay.setMap(null));
+              drawingOverlays = [];
+              currentDrawings = [];
+              if (drawingManager) drawingManager.setDrawingMode(null);
+              publishDrawings();
+              return;
+            }
+            if (!drawingManager) {
+              sendMessage({ error: "The Google drawing library is still loading. Wait a moment and try again." });
+              return;
+            }
+            button.classList.add("active");
+            const modes = {
+              polygon: google.maps.drawing.OverlayType.POLYGON,
+              rectangle: google.maps.drawing.OverlayType.RECTANGLE,
+              polyline: google.maps.drawing.OverlayType.POLYLINE
+            };
+            drawingManager.setDrawingMode(modes[button.dataset.mode]);
+          });
+        });
+
         drawingManager = new google.maps.drawing.DrawingManager({
           drawingMode: null,
-          drawingControl: true,
+          drawingControl: false,
           drawingControlOptions: {
             position: google.maps.ControlPosition.TOP_CENTER,
             drawingModes: [
@@ -202,30 +230,8 @@
         drawingManager.setMap(map);
         google.maps.event.addListener(drawingManager, "overlaycomplete", event => {
           drawingManager.setDrawingMode(null);
+          toolbar.querySelectorAll("button").forEach(item => item.classList.remove("active"));
           addDrawingOverlay(event.overlay);
-        });
-
-        const toolbar = document.getElementById("draw-toolbar");
-        toolbar.style.display = "flex";
-        toolbar.querySelectorAll("button").forEach(button => {
-          button.addEventListener("click", () => {
-            toolbar.querySelectorAll("button").forEach(item => item.classList.remove("active"));
-            if (button.dataset.mode === "clear") {
-              drawingOverlays.forEach(overlay => overlay.setMap(null));
-              drawingOverlays = [];
-              currentDrawings = [];
-              drawingManager.setDrawingMode(null);
-              publishDrawings();
-              return;
-            }
-            button.classList.add("active");
-            const modes = {
-              polygon: google.maps.drawing.OverlayType.POLYGON,
-              rectangle: google.maps.drawing.OverlayType.RECTANGLE,
-              polyline: google.maps.drawing.OverlayType.POLYLINE
-            };
-            drawingManager.setDrawingMode(modes[button.dataset.mode]);
-          });
         });
       }
       resize();
